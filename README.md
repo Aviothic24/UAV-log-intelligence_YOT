@@ -1,4 +1,4 @@
-# UAV Log Intelligence (0.7.1)
+# UAV Log Intelligence
 Offline analysis of ArduPilot DataFlash `.bin` flight logs: Android app, shared Python engine and a development backend.
 
 Author: Rohit Kumar Rathore, RohitRathore.uavision@gmail.com · YOTTEC SYSTEMS PVT LTD.
