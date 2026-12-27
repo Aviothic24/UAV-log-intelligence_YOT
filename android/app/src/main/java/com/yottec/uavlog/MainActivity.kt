@@ -151,11 +151,24 @@ fun JSONArray.strs() = (0 until length()).map { getString(it) }
   }
 }
 
+@Composable fun exportButtons(s: Store, done: () -> Unit = {}) {
+  val pdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { it?.let { u -> s.export(u, "pdf") }; done() }
+  val word = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document")) { it?.let { u -> s.export(u, "docx") }; done() }
+  val earth = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.google-earth.kml+xml")) { it?.let { u -> s.export(u, "kml") }; done() }
+  Column {
+  Row {
+    Button({ pdf.launch(s.reportName("pdf")) }) { Text("PDF (.pdf)") }
+    Spacer(Modifier.width(12.dp))
+    Button({ word.launch(s.reportName("docx")) }) { Text("Word (.docx)") }
+  }
+  OutlinedButton({ earth.launch(s.reportName("kml")) }) { Text("Google Earth 3D path (.kml)") }
+  }
+}
+
 @Composable fun Reports(s: Store) {
-  val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { it?.let(s::exportPdf) }
   Column(Modifier.padding(top = 12.dp)) {
-    Text("Creates the PDF engineering report on this device (no internet). Cloud AI is not used.")
-    Button({ save.launch("uav-report.pdf") }) { Text("Generate and export PDF") }
+    Text("Choose the report format. Reports are created on this device.")
+    exportButtons(s)
     Text(s.status)
   }
 }
@@ -222,6 +235,8 @@ fun JSONArray.strs() = (0 until length()).map { getString(it) }
 
 @Composable fun App(s: Store) {
   val j = s.open; val d = s.detail
+  if (j != null && s.askExport) AlertDialog(onDismissRequest = { s.askExport = false }, title = { Text("Analysis complete: export report?") },
+    text = { exportButtons(s) { s.askExport = false } }, confirmButton = { TextButton({ s.askExport = false }) { Text("Not now") } })
   when {
     j != null && d != null -> { BackHandler { s.detail = null }; Box(Modifier.fillMaxSize()) { PenSketch("rc"); FindingDetail(s, j, d) } }
     j != null -> {

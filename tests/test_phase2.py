@@ -25,3 +25,34 @@ def test_tracking_error_on_ground_is_ignored_but_airborne_is_flagged():
         return HEAD+ev+rw(21,"QB",U(a[0]),a[1])+b"".join(rows[:50])+rw(21,"QB",U(5),b)+b"".join(rows[50:])
     assert F(analyze(log((0,18),28)),"ATT-TRK")[0]["start_us"]>=U(5)
     assert F(analyze(log((0,28),18)),"ATT-TRK")[0]["end_us"]<U(5)
+def test_report_uses_log_name_and_links_docs(tmp_path):
+    import io, json, pypdf
+    from uavlog.app_api import build
+    from uavlog.report import from_bundle_file
+    (tmp_path/"log.bin").write_bytes(HEAD+b"".join(rw(4,"QBfffI",U(k/10),0,70,8,8,0) for k in range(50)))
+    (tmp_path/"result.json").write_text(build(str(tmp_path/"log.bin"))); (tmp_path/"meta.txt").write_text("00000045.BIN\n")
+    from_bundle_file(str(tmp_path/"result.json"),str(tmp_path/"r.pdf"))
+    t=" ".join(p.extract_text() for p in pypdf.PdfReader(str(tmp_path/"r.pdf")).pages)
+    assert "00000045.BIN" in t and "common-measuring-vibration" in t
+def test_docx_and_pdf_from_real_sample(tmp_path):
+    import zipfile, xml.dom.minidom, pypdf
+    from uavlog.app_api import build
+    from uavlog.report import from_bundle_file
+    (tmp_path/"result.json").write_text(build("testdata/test.BIN"))
+    d=from_bundle_file(str(tmp_path/"result.json"),str(tmp_path/"r.docx"))
+    z=zipfile.ZipFile(d)
+    for n in z.namelist():
+        if not n.endswith(".png"): xml.dom.minidom.parseString(z.read(n))
+    assert any("charts/" in n for n in z.namelist())
+    assert pypdf.PdfReader(from_bundle_file(str(tmp_path/"result.json"),str(tmp_path/"r.pdf"))).pages
+def test_log_multiplier_applied_once():
+    from uavlog.app_api import scale
+    d={"PM":{"fields":["Load"],"format":"H","multipliers":{"Load":0.1}},"ATT":{"fields":["Roll"],"format":"c","multipliers":{"Roll":0.01}}}
+    assert list(scale(d,"PM.Load",[353]))==[35.3] and scale(d,"ATT.Roll #1",[2.5])==[2.5]
+def test_related_params_only_recorded_and_kml():
+    import xml.dom.minidom
+    from uavlog.extras import related, kml
+    assert related("ATT-TRK-Yaw",{"ATC_ANG_YAW_P":4.5})=="ATC_ANG_YAW_P = 4.5" and related("ATT-TRK-Yaw",{})==""
+    b={"report":{"flight_summary":{"airborne_intervals_us":[[0,2000000]]}},"t0_s":0,"origin":[10,76],"path":[[0,0,0],[1,10,0]],
+       "channels":{"Altitude":[{"name":"CTUN.Alt","t":[0,1],"v":[0,5]}]}}
+    d=xml.dom.minidom.parseString(kml(b)); assert "76.0000000,10.0000000,0.0" in d.toxml() and "Takeoff 1" in d.toxml()

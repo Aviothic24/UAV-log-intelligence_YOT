@@ -430,7 +430,7 @@ class Innovations(Module):
 MODS=[Imu,Ekf,Gps,Compass,Motor,Battery,Attitude,Oscillation,AltTrack,Rc,Events,Power,Performance,Innovations]
 GRAPHS=[("IMU-",["Vibration"]),("EKF-",["EKF test ratios"]),("GPS-",["GPS satellites","GPS HDop"]),("BAT-",["Battery voltage","Current"]),("MOT-",["Motor / servo outputs"]),
  ("ATT-TRK-Roll",["Roll"]),("ATT-TRK-Pitch",["Pitch"]),("ATT-TRK-Yaw",["Yaw"]),("OSC-Roll",["Roll rate","Rate tracking error"]),("OSC-Pitch",["Pitch rate","Rate tracking error"]),
- ("OSC-Yaw",["Yaw rate","Rate tracking error"]),("ALT-TRK",["Altitude"])]
+ ("OSC-Yaw",["Yaw rate","Rate tracking error"]),("ALT-TRK",["Altitude"]),("MAG-",["Compass field"]),("PWR-",["Board voltage"]),("PM-",["CPU load"])]
 def build(ctx):
     mods=[M(ctx) for M in MODS]; route={}
     for m in mods:

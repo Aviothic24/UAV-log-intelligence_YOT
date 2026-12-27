@@ -61,6 +61,11 @@ fun statusColor(s: String) = when (s) { "good", "evaluated" -> Okc; "degraded" -
           Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Panel)) { Column(Modifier.padding(10.dp)) {
             Text(label, color = Muted, style = MaterialTheme.typography.labelSmall); Text(value, style = MaterialTheme.typography.titleMedium, maxLines = 1) } } } }
       Chip("DATA " + q.getString("status").uppercase(), statusColor(q.getString("status"))) } }
+    item { Section("Flight summary", true) {
+      val fl = r.optJSONObject("flight_summary")
+      listOf("Flight time" to ("airborne_s" to "s"), "Ground distance" to ("distance_m" to "m"), "Maximum speed" to ("max_ground_speed_m_s" to "m/s"),
+        "Maximum altitude (CTUN)" to ("max_altitude_m" to "m"), "Maximum climb" to ("max_climb_m_s" to "m/s"), "Maximum descent" to ("max_descent_m_s" to "m/s")).forEach { (n, k) ->
+        Text("$n: " + if (fl == null || fl.isNull(k.first)) "Not available" else "%.1f %s".format(fl.getDouble(k.first), k.second)) } } }
     item { Section("Data quality and warnings", true) {
       Text("Records: ${q.getInt("records")}   Skipped bytes: ${q.getInt("skipped_bytes")}   Truncated: ${q.getBoolean("truncated")}")
       Text("Arm/disarm events: ${r.getJSONArray("events").length().let { if (it == 0) "None recorded" else "$it" }}")

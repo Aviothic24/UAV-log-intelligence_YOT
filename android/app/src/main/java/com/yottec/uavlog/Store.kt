@@ -23,6 +23,7 @@ class Store(app: Application) : AndroidViewModel(app) {
   var flights by mutableStateOf(listOf<Flight>()); private set
   var open by mutableStateOf<JSONObject?>(null)
   var status by mutableStateOf(""); private set
+  var askExport by mutableStateOf(false)
   var progress by mutableStateOf<Float?>(null); private set
   var from by mutableStateOf(0f); var to by mutableStateOf(1f); var end = 1f
   var cursor by mutableStateOf<Float?>(null)
@@ -44,12 +45,16 @@ class Store(app: Application) : AndroidViewModel(app) {
       .mapNotNull { val l = File(it, "meta.txt").readLines()
         l.firstOrNull()?.let { n -> Flight(it, n, l.getOrElse(1) { "" }, l.getOrElse(2) { "" }) } }
   }
-  fun exportPdf(uri: Uri) {
+  fun reportName(ext: String): String {
+    val log = openDir?.let { File(it, "meta.txt") }?.takeIf { it.exists() }?.readLines()?.firstOrNull()
+    return (log?.substringBeforeLast('.') ?: "Flight") + " UAV Log Intelligence." + ext
+  }
+  fun export(uri: Uri, ext: String) {
     val d = openDir ?: return
     viewModelScope.launch {
       status = try {
         withContext(Dispatchers.IO) {
-          val out = File(getApplication<Application>().cacheDir, "report.pdf")
+          val out = File(getApplication<Application>().cacheDir, "report.$ext")
           Python.getInstance().getModule("uavlog.report").callAttr("from_bundle_file", File(d, "result.json").path, out.path)
           getApplication<Application>().contentResolver.openOutputStream(uri)!!.use { o -> out.inputStream().use { it.copyTo(o) } }
           out.delete()
@@ -138,7 +143,7 @@ class Store(app: Application) : AndroidViewModel(app) {
           openDir = dest
           j
         }
-        status = ""; refresh(); present(json)
+        status = ""; refresh(); present(json); askExport = true
       } catch (e: Throwable) {
         status = if (l.stop) "Cancelled" else "Import failed: ${e.message}"
       } finally { tmp.deleteRecursively(); progress = null }

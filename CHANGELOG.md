@@ -1,6 +1,11 @@
 # Changelog
 ## Unreleased
+- Related parameters under each action, flight profile table, landscape 3D path view and Google Earth KML export.
 - New **Filter review** flight tab: offline port of ArduPilot Filter Review for raw IMU and batch gyro logs ([details](docs/FILTER_REVIEW.md)). Calculations are checked against the official scripts; the Android screens are not yet verified on a device. Includes GPL-3.0 code.
+- Report: Mission Planner message names, observations, takeoff coordinates with Google Maps link, flight path, mission items and onboard messages.
+- Exported report replaced by a short plain-language layout with min, max and average on every graph.
+- Word (.docx) export, format choice, more graphs, flight path, per-finding evidence graphs, flight summary on Overview.
+- PDF: original file name, size in MB, battery table, climb/descent rate, shaded findings on evidence graphs, documentation links. Export name follows the log name. Header unchanged.
 - Fix: attitude, oscillation and altitude rules ignore time on the ground (arming sticks and touchdown raised false findings).
 - Flight summary (airborne time, distance, speed, altitude) and finding markers on PDF graphs.
 - Added board power, scheduler performance and EKF innovation modules.
