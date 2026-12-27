@@ -23,7 +23,7 @@ class Log:
             self._c[t]=s if s.size==length-3 and len(cols)==len(fmt) else None
         except (KeyError,struct.error): self._c[t]=None
     def raw(self,offset,length): return bytes(self.data[offset:offset+length])
-    def records(self):
+    def records(self,only=None):
         d=self.data; i=0; n=len(d); k=0
         while i+3<=n:
             f=self.formats.get(d[i+2]) if d[i:i+2]==HEAD else None
@@ -38,6 +38,7 @@ class Log:
             if not k%5000:
                 if self.cancelled and self.cancelled(): raise Cancelled()
                 if self.progress: self.progress(i/n)
+            if only is not None and t!=128 and name not in only: i+=length; continue
             s=self._c[t]
             if s is None:
                 self.undecodable.setdefault(name,[]).append((i,length)); i+=length; continue

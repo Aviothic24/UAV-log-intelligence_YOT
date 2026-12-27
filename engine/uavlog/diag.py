@@ -5,7 +5,7 @@ import math, collections
 SEV=["critical","high","medium","low","informational","insufficient_data"]
 DOC="ArduPilot Copter docs, 'Diagnosing some common problems using Logs'"
 class Ctx:
-    def __init__(s): s.p={}; s.armed=None; s.q="good"; s.arms=[]
+    def __init__(s): s.p={}; s.armed=None; s.airborne=None; s.q="good"; s.arms=[]
     def phase(s,t):
         if not s.arms: return "unknown"
         if t<s.arms[0][0]: return "prearm"
@@ -180,16 +180,44 @@ class Gps(Module):
                   "Fly in open sky and confirm HDop < 2.0 and satellites >= 12.",f"{k} crossed the documented indicator level.",ver=a[7],pt=e["pt"]))
 
 class Compass(Module):
-    ID="compass.field";CAT="compass";VEH={"ArduCopter"};MSGS={"MAG","COMPASS","ERR"};NEED={"MAG","COMPASS"}
+    ID="compass.field";CAT="compass";VEH={"ArduCopter"};MSGS={"MAG","COMPASS","BAT","ERR"};NEED={"MAG","COMPASS"}
     ERRS={3:("Compass failed to initialise","high",{1},True)}
-    def __init__(s,c): super().__init__(c); s.a={}
+    def __init__(s,c): super().__init__(c); s.a={}; s.cur={}
+    def used(s,i): return s.ctx.p.get("COMPASS_USE"+("" if i==0 else str(i+1)),1)!=0
     def on(s,n,r,t):
+        if n=="BAT": s.cur[r.get("Inst",0)]=r.get("Curr") or 0; return
         if s.ctx.armed is False or None in(r.get("MagX"),r.get("MagY"),r.get("MagZ")): return
-        L=math.sqrt(r["MagX"]**2+r["MagY"]**2+r["MagZ"]**2); a=s.a.setdefault(r.get("I",0),[0,0.0,0.0,L,L])
-        a[0]+=1; d=L-a[1]; a[1]+=d/a[0]; a[2]+=d*(L-a[1]); a[3]=min(a[3],L); a[4]=max(a[4],L)
+        i=r.get("I",0); L=math.sqrt(r["MagX"]**2+r["MagY"]**2+r["MagZ"]**2)
+        a=s.a.get(i) or s.a.setdefault(i,{"n":0,"x":0,"y":0,"xx":0,"xy":0,"yy":0,"lo":L,"hi":L,"c0":None,"c1":None,"ofs":None,"bad":0,
+          "low":Watch(120,1e6,1e6,True),"high":Watch(550,1e6,1e6)})
+        x=max(s.cur.values(),default=0); a["n"]+=1; a.setdefault("first",t)
+        for k,v in(("x",x),("y",L),("xx",x*x),("xy",x*L),("yy",L*L)): a[k]+=v
+        a["lo"]=min(a["lo"],L); a["hi"]=max(a["hi"],L); a["c0"]=x if a["c0"] is None else min(a["c0"],x); a["c1"]=x if a["c1"] is None else max(a["c1"],x)
+        a["low"].add(t,L); a["high"].add(t,L)
+        if r.get("OfsX") is not None: a["ofs"]=math.sqrt(r["OfsX"]**2+r["OfsY"]**2+r["OfsZ"]**2)
+        if r.get("Health")==0: a["bad"]+=1
     def fin(s):
-        s.meas={f"instance{i}":{"samples":a[0],"mean_field":a[1],"std":math.sqrt(a[2]/a[0]),"min":a[3],"max":a[4],"units":"as logged"} for i,a in s.a.items()}
-        s.lim.append("measurements only: no documented numeric interference threshold was retrieved; throttle correlation, offsets and instance comparison are not implemented")
+        DOCS=DOC+": field length normally 120-550; interference below 30% acceptable"
+        lim=s.ctx.p.get("COMPASS_OFFS_MAX")
+        for i,a in sorted(s.a.items()):
+            n=a["n"]; mean=a["y"]/n; vy=max(a["yy"]/n-mean*mean,0); mx=a["x"]/n; vx=a["xx"]/n-mx*mx; cov=a["xy"]/n-mx*mean
+            rng=a["c1"]-a["c0"]; corr=cov/math.sqrt(vx*vy) if vx>1e-9 and vy>1e-9 else None
+            pct=100*abs(cov/vx)*rng/mean if corr is not None and rng>5 and mean else None
+            s.meas[f"instance{i}"]={"used_for_navigation":s.used(i),"samples":n,"mean_field":mean,"std":math.sqrt(vy),"min":a["lo"],"max":a["hi"],
+              "offset_length":a["ofs"],"unhealthy_samples":a["bad"],"current_correlation":corr,"field_change_over_current_range_pct":pct,"units":"mGauss"}
+            if not s.used(i): s.lim.append(f"compass {i+1} is disabled for navigation: measured only, no findings raised"); continue
+            def add(rid,title,sev,t0,t1,val,unit,crit,src,field,expl,**k):
+                s.out.append(s.F(rid,title+f" (compass {i+1})",sev,t0,t1,round(val,1),unit,crit,src,"MAG",field,n,
+                  ["Magnetic interference from power wiring, motors or nearby metal","Compass calibration or mounting"],["Local ground or site magnetic disturbance"],
+                  "Check compass mounting and wiring; recalibrate or run CompassMot.","Repeat a hover with throttle changes and compare field length.",expl,**k))
+            for w in("low","high"):
+                for e in a[w].top(3): add("MAG-FIELD","Magnetic field length outside normal range","medium",e["t0"],e["t1"],e["pv"],"mGauss","<120 or >550 for >=1 s",DOCS,"MagX/Y/Z","Field length left the documented range.",ver=True,pt=e["pt"])
+            if pct is not None and pct>30 and abs(corr)>0.5:
+                add("MAG-INTF","Magnetic field changes with battery current","medium",a["first"],None,pct,"%","fitted change >30% over the current range, |r|>0.5",DOCS+"; the line fit is this project's method","MagX/Y/Z","Field length tracked current draw.",heur=True)
+            if lim and a["ofs"] and a["ofs"]>lim:
+                add("MAG-OFS","Compass offsets exceed configured limit","low",a["first"],None,a["ofs"],"mGauss","offset length > recorded COMPASS_OFFS_MAX","Aircraft parameter","OfsX/Y/Z","Recorded offsets are longer than the configured limit.")
+            if a["bad"]: add("MAG-HEALTH","Compass reported unhealthy","high",a["first"],None,a["bad"],"samples","MAG.Health = 0","Firmware health flag","Health","The firmware marked this compass unhealthy.",direct=True)
+        s.lim.append("heading (vector direction) disagreement between compasses is not analysed")
 
 class Motor(Module):
     ID="motor.outputs";CAT="motor";VEH={"ArduCopter"};MSGS={"RCOU"};NEED={"RCOU"}
@@ -240,37 +268,44 @@ class Motor(Module):
 class Battery(Module):
     ID="battery.power";CAT="battery";VEH={"ArduCopter","ArduPlane","ArduRover","ArduSub"};MSGS={"BAT","CURR","ERR"};NEED={"BAT","CURR"}
     ERRS={6:("Battery failsafe",  "high",None,False)}
-    def __init__(s,c): super().__init__(c); s.w=None; s.v0=None; s.vmin=None; s.cur=None; s.tot=None; s.cmax=None
+    def __init__(s,c): super().__init__(c); s.b={}
     def on(s,n,r,t):
-        if r.get("Inst",r.get("I",0))!=0 or s.ctx.armed is False: return
-        v=r.get("Volt"); 
-        if v is None: return
-        if s.w is None:
-            lo=s.ctx.p.get("BATT_LOW_VOLT"); s.low=lo if lo and lo>0 else None; s.w=Watch(s.low or 0,1e6,2e6,True)
-        if s.v0 is None: s.v0=v
+        v=r.get("Volt")
+        if v is None or s.ctx.armed is False: return
+        i=r.get("Inst",r.get("Instance",r.get("I",0))); b=s.b.get(i)
+        if b is None:
+            pre="BATT" if i==0 else f"BATT{i+1}"; lo=s.ctx.p.get(pre+"_LOW_VOLT"); lo=lo if lo and lo>0 else None
+            b=s.b[i]={"pre":pre,"low":lo,"w":Watch(lo or 0,1e6,2e6,True),"v0":v,"vmin":v,"cur":r.get("Curr"),"cmax":None,"tot":None}
         c=r.get("Curr")
-        if c is not None and (s.cmax is None or c>s.cmax): s.cmax=c
-        if s.vmin is None or v<s.vmin: s.vmin=v; s.cur=r.get("Curr"); s.vt=t
-        s.tot=r.get("CurrTot",s.tot)
-        if s.low: s.w.add(t,v)
+        if c is not None and (b["cmax"] is None or c>b["cmax"]): b["cmax"]=c
+        if v<b["vmin"]: b["vmin"]=v; b["cur"]=c
+        b["tot"]=r.get("CurrTot",b["tot"])
+        if b["low"]: b["w"].add(t,v)
     def fin(s):
-        if s.vmin is None: return
-        s.meas={"first_voltage":s.v0,"min_voltage":s.vmin,"current_at_min_voltage":s.cur,"max_current":s.cmax,"recorded_CurrTot":s.tot,
-                "voltage_drop_first_to_min":s.v0-s.vmin,"note":"drop is informational; no documented sag threshold used; capacity not estimated"}
-        if not s.low: s.lim.append("BATT_LOW_VOLT not recorded or zero: voltage-threshold rule not evaluated"); return
-        crt=s.ctx.p.get("BATT_CRT_VOLT") or 0
-        for e in s.w.top(5):
-            s.out.append(s.F("BAT-VOLT","Battery voltage below configured low threshold","high" if crt and e["pv"]<crt else "medium",e["t0"],e["t1"],
-              round(e["pv"],2),"V",f"Volt < recorded BATT_LOW_VOLT ({s.low}) for >=2 s; high if below BATT_CRT_VOLT ({crt})","Thresholds are the aircraft's own recorded parameters; the 2 s dwell is a project heuristic",
-              "BAT","Volt",e["n"],["Battery nearly depleted","Voltage sag under high current","Degraded cells or connectors"],["Voltage sensor calibration error","Brief transient"],
-              "Check the pack's cell health and connections; compare against current draw.","Repeat with a fully charged known-good pack and compare minimum voltage at similar load.",
-              "Measured voltage stayed below the configured low-voltage level.",heur=True,pt=e["pt"],extra_msgs=("PARM",)))
+        if not s.b: return
+        inst={}
+        for i,b in sorted(s.b.items()):
+            has=bool(b["cmax"])   # all-zero current means not measured, not zero load
+            inst[str(i)]={"first_voltage":b["v0"],"min_voltage":b["vmin"],"current_at_min_voltage":b["cur"] if has else None,
+              "max_current":b["cmax"] if has else None,"recorded_CurrTot":b["tot"] if has else None,"voltage_drop_first_to_min":b["v0"]-b["vmin"]}
+        p=next((k for k,m in inst.items() if m["max_current"] is not None),next(iter(inst)))
+        s.meas={**inst[p],"instance":int(p),"instances":inst,"note":"drop is informational; no documented sag threshold used; capacity not estimated"}
+        for i,b in sorted(s.b.items()):
+            if not b["low"]: s.lim.append(f"battery {i+1}: {b['pre']}_LOW_VOLT not recorded or zero, voltage rule not evaluated"); continue
+            crt=s.ctx.p.get(b["pre"]+"_CRT_VOLT") or 0
+            for e in b["w"].top(5):
+                s.out.append(s.F("BAT-VOLT",f"Battery {i+1} voltage below configured low threshold","high" if crt and e["pv"]<crt else "medium",e["t0"],e["t1"],
+                  round(e["pv"],2),"V",f"Volt < recorded {b['pre']}_LOW_VOLT ({b['low']:.2f}) for >=2 s; high if below {b['pre']}_CRT_VOLT ({crt:.2f})",
+                  "Thresholds are the aircraft's own recorded parameters; the 2 s dwell is a project heuristic","BAT","Volt",e["n"],
+                  ["Battery nearly depleted","Voltage sag under high current","Degraded cells or connectors"],["Voltage sensor calibration error","Brief transient"],
+                  "Check the pack's cell health and connections; compare against current draw.","Repeat with a fully charged known-good pack and compare minimum voltage at similar load.",
+                  "Measured voltage stayed below the configured low-voltage level.",heur=True,pt=e["pt"],extra_msgs=("PARM",)))
 
 class Attitude(Module):
     ID="attitude.tracking";CAT="attitude";VEH={"ArduCopter"};MSGS={"ATT"};NEED={"ATT"}
     def __init__(s,c): super().__init__(c); s.w={a:Watch(15,1e6,1e6) for a in("Roll","Pitch","Yaw")}; s.sq={}; s.mx={}
     def on(s,n,r,t):
-        if s.ctx.armed is False: return
+        if s.ctx.armed is False or s.ctx.airborne is False: return
         for a in s.w:
             d,v=r.get("Des"+a),r.get(a)
             if d is None or v is None: continue
@@ -278,7 +313,7 @@ class Attitude(Module):
             q=s.sq.setdefault(a,[0,0.0]); q[0]+=1; q[1]+=e*e; s.mx[a]=max(s.mx.get(a,0),e)
     def fin(s):
         s.meas={a:{"rms_deg":math.sqrt(q[1]/q[0]),"max_deg":s.mx[a],"samples":q[0]} for a,q in s.sq.items()}
-        s.lim.append("rate-loop, PID, oscillation and overshoot analysis are not implemented")
+        s.lim.append("evaluated only while the land detector reported airborne, when those events are logged: ground tip-over before lift-off is not covered"); s.lim.append("rate-loop, PID, oscillation and overshoot analysis are not implemented")
         for a,w in s.w.items():
             for e in w.top(5):
                 s.out.append(s.F(f"ATT-TRK-{a}",f"Sustained {a.lower()} tracking error","medium",e["t0"],e["t1"],round(e["pv"],1),"deg",
@@ -312,7 +347,7 @@ class Oscillation(Module):
     def __init__(s,c):
         super().__init__(c); s.st={a:{"sg":0,"x":collections.deque(),"pk":0.0,"pt":0,"w":Watch(5,1e6,1e6),"mx":0} for a,_,_ in s.AX}
     def on(s,n,r,t):
-        if s.ctx.armed is False: return
+        if s.ctx.armed is False or s.ctx.airborne is False: return
         for a,d,v in s.AX:
             if r.get(d) is None or r.get(v) is None: continue
             e=r[d]-r[v]; st=s.st[a]; sg=1 if e>s.H else -1 if e<-s.H else 0
@@ -323,7 +358,7 @@ class Oscillation(Module):
             st["mx"]=max(st["mx"],abs(e)); st["w"].add(t,len(st["x"]) if st["pk"]>=s.A else 0)
     def fin(s):
         s.meas={a:{"max_abs_rate_error":st["mx"],"unit":"deg/s (assumed; unit metadata is not in the log)"} for a,st in s.st.items() if st["mx"]}
-        s.lim.append("indicator = sign changes of (desired - actual rate) inside a 2 s window; no spectrum/frequency analysis; cause is never inferred here")
+        s.lim.append("evaluated only while the land detector reported airborne, when those events are logged: ground tip-over before lift-off is not covered"); s.lim.append("indicator = sign changes of (desired - actual rate) inside a 2 s window; no spectrum/frequency analysis; cause is never inferred here")
         for a,st in s.st.items():
             for e in st["w"].top(5):
                 s.out.append(s.F(f"OSC-{a}",f"Rate-loop oscillation indicator on {a.lower()} axis","medium",e["t0"],e["t1"],e["pv"],"sign changes in 2 s",
@@ -337,17 +372,62 @@ class AltTrack(Module):
     ID="control.altitude";CAT="drift";VEH={"ArduCopter"};MSGS={"CTUN"};NEED={"CTUN"}
     def __init__(s,c): super().__init__(c); s.w=Watch(2.0,1e6,3e6); s.mx=0
     def on(s,n,r,t):
-        if s.ctx.armed is False or r.get("DAlt") is None or r.get("Alt") is None: return
+        if s.ctx.armed is False or s.ctx.airborne is False or r.get("DAlt") is None or r.get("Alt") is None: return
         e=abs(r["DAlt"]-r["Alt"]); s.mx=max(s.mx,e); s.w.add(t,e)
     def fin(s):
-        s.meas={"max_altitude_error_m":s.mx}; s.lim.append("position, attitude and estimator-based drift analysis are not implemented; altitude error does not separate commanded movement from drift")
+        s.meas={"max_altitude_error_m":s.mx}; s.lim.append("evaluated only while the land detector reported airborne, when those events are logged: ground tip-over before lift-off is not covered"); s.lim.append("position, attitude and estimator-based drift analysis are not implemented; altitude error does not separate commanded movement from drift")
         for e in s.w.top(5):
             s.out.append(s.F("ALT-TRK","Sustained altitude tracking error","medium",e["t0"],e["t1"],round(e["pv"],2),"m","|desired - actual altitude| > 2 m for >= 3 s",
               "Project heuristic, not an ArduPilot threshold","CTUN","DAlt/Alt",e["n"],["Insufficient thrust or battery sag","Barometer or vibration problems","Poor altitude-control tuning"],
               ["Large deliberate altitude command","Barometer drift from temperature/airflow"],"Check battery, vibration and barometer-related findings at the same time.",
               "Hover at constant altitude and confirm actual altitude follows desired.","Actual altitude stayed away from the desired value for an extended period; commanded changes are not excluded.",heur=True,pt=e["pt"],extra_msgs=("CTUN",)))
 
-MODS=[Imu,Ekf,Gps,Compass,Motor,Battery,Attitude,Oscillation,AltTrack,Rc,Events]
+class Power(Module):
+    ID="power.board";CAT="power";VEH={"ArduCopter","ArduPlane","ArduRover","ArduSub"};MSGS={"POWR"};NEED={"POWR"}
+    def __init__(s,c): super().__init__(c); s.w=Watch(4.6,1e6,0,True); s.lo=s.hi=None; s.t=[0,0]
+    def on(s,n,r,t):
+        v=r.get("Vcc")
+        if v is None or s.ctx.armed is False: return
+        s.lo=v if s.lo is None else min(s.lo,v); s.hi=v if s.hi is None else max(s.hi,v); s.t=[s.t[0] or t,t]; s.w.add(t,v)
+    def fin(s):
+        if s.lo is None: return
+        s.meas={"vcc_min_v":s.lo,"vcc_max_v":s.hi}
+        args=("POWR","Vcc",s.n["POWR"],["Weak or noisy autopilot power supply","Connector or load on the same rail"],["Sensor calibration"],"Check the power module and 5 V rail.","Monitor Vcc on the ground under load.")
+        src="Project heuristic modelled on ArduPilot LogAnalyzer VCC test (not re-verified from source)"
+        for e in s.w.top(3): s.out.append(s.F("PWR-VCC","Board voltage low","high",e["t0"],e["t1"],round(e["pv"],3),"V","Vcc < 4.6 V",src,*args,"Autopilot supply dropped.",heur=True,pt=e["pt"]))
+        if s.hi-s.lo>0.3: s.out.append(s.F("PWR-RIPPLE","Board voltage varied widely","low",s.t[0],s.t[1],round(s.hi-s.lo,3),"V","armed max-min > 0.3 V",src,*args,"Autopilot supply was not steady.",heur=True))
+
+class Performance(Module):
+    ID="system.performance";CAT="system";VEH={"ArduCopter","ArduPlane","ArduRover","ArduSub"};MSGS={"PM"};NEED={"PM"}
+    def __init__(s,c): super().__init__(c); s.m={}; s.first=None; s.slow=[]; s.ie=None
+    def on(s,n,r,t):
+        if r.get("Load") is not None: s.m["max_load_pct"]=max(s.m.get("max_load_pct",0),r["Load"]/10)
+        for k,o,f in(("MaxT","max_loop_us",max),("Mem","min_free_mem_bytes",min)):
+            if r.get(k) is not None: s.m[o]=f(s.m.get(o,r[k]),r[k])
+        if r.get("InE") and s.ie is None: s.ie=(t,r["InE"])
+        if s.ctx.armed is not False and r.get("NL"):
+            p=100*r.get("NLon",0)/r["NL"]; s.m["max_long_loops_pct"]=max(s.m.get("max_long_loops_pct",0),p)
+            if p>5: s.slow.append((t,p))
+    def fin(s):
+        s.meas=s.m
+        args=(["CPU overload","Logging or peripheral delays","Firmware fault"],["Momentary startup activity"],"Review CPU load, logging and peripherals.","Repeat a ground run and check PM.")
+        if s.slow: s.out.append(s.F("PM-SLOW","Long scheduler loops","low",s.slow[0][0],s.slow[-1][0],round(max(p for _,p in s.slow),2),"% of loops","NLon/NL > 5% while armed","Project heuristic","PM","NLon",len(s.slow),*args,"Many loops overran.",heur=True))
+        if s.ie: s.out.append(s.F("PM-INTERR","Firmware internal error recorded","high",s.ie[0],None,s.ie[1],"bitmask","PM.InE != 0","Firmware record","PM","InE",1,*args,"The firmware recorded an internal error.",direct=True))
+
+class Innovations(Module):
+    ID="ekf.innovations";CAT="ekf";VEH={"ArduCopter","ArduPlane","ArduRover"};MSGS={"XKF3","NKF3"};NEED={"XKF3","NKF3"}
+    def __init__(s,c): super().__init__(c); s.a={}
+    def on(s,n,r,t):
+        if s.ctx.armed is False: return
+        for f in("IVN","IVE","IVD","IPN","IPE","IPD","IMX","IMY","IMZ","IYAW"):
+            v=r.get(f)
+            if v is None: continue
+            a=s.a.setdefault(f"core{r.get('C',0)}.{f}",[0,0.0,0.0]); a[0]+=1; a[1]+=v*v; a[2]=max(a[2],abs(v))
+    def fin(s):
+        s.meas={k:{"rms":math.sqrt(a[1]/a[0]),"max_abs":a[2]} for k,a in s.a.items()}
+        s.lim.append("innovations are reported as statistics only: no documented fault threshold is applied (test ratios are judged by ekf.health)")
+
+MODS=[Imu,Ekf,Gps,Compass,Motor,Battery,Attitude,Oscillation,AltTrack,Rc,Events,Power,Performance,Innovations]
 GRAPHS=[("IMU-",["Vibration"]),("EKF-",["EKF test ratios"]),("GPS-",["GPS satellites","GPS HDop"]),("BAT-",["Battery voltage","Current"]),("MOT-",["Motor / servo outputs"]),
  ("ATT-TRK-Roll",["Roll"]),("ATT-TRK-Pitch",["Pitch"]),("ATT-TRK-Yaw",["Yaw"]),("OSC-Roll",["Roll rate","Rate tracking error"]),("OSC-Pitch",["Pitch rate","Rate tracking error"]),
  ("OSC-Yaw",["Yaw rate","Rate tracking error"]),("ALT-TRK",["Altitude"])]
@@ -356,8 +436,8 @@ def build(ctx):
     for m in mods:
         for k in m.MSGS: route.setdefault(k,[]).append(m)
     return mods,route
-def finalize(mods,ctx,vehicle,events,lo):
-    a=None
+def finalize(mods,ctx,vehicle,events,lo,began_armed=False):
+    a=lo if began_armed else None
     for e in sorted(events,key=lambda e:e["time_us"]):
         if e["type"]=="armed" and a is None: a=e["time_us"]
         elif e["type"]=="disarmed" and a is not None: ctx.arms.append((a,e["time_us"])); a=None

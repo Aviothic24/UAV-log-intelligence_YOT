@@ -16,7 +16,7 @@ GROUPS={"Roll":[("ATT","DesRoll"),("ATT","Roll")],"Pitch":[("ATT","DesPitch"),("
  "Vibration":[("VIBE",a) for a in ("VibeX","VibeY","VibeZ")],
  "EKF test ratios":[(m,f) for m in("XKF4","NKF4") for f in("SV","SP","SH","SM")]}
 COMPUTED={"Rate tracking error":("RATE",(("RDes","R"),("PDes","P"),("YDes","Y")))}
-def inst_of(name,row): return 0 if name.startswith("PID") else row.get("I",row.get("Instance",row.get("C",0)))
+def inst_of(name,row): return 0 if name.startswith("PID") else row.get("I",row.get("Instance",row.get("Inst",row.get("IMU",row.get("C",0)))))
 def thin(t,v,n=1000):
     """Keep each bucket's min and max so spikes survive."""
     if len(t)<=2*n: return list(t),list(v)

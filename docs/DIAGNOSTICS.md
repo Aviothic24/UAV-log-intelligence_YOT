@@ -13,6 +13,8 @@ Code: `engine/uavlog/diag.py`. Streaming: each module sees records once and keep
 | BAT-VOLT | all | Volt below recorded BATT_LOW_VOLT for >=2 s; high below BATT_CRT_VOLT | aircraft parameters; dwell is a heuristic |
 | MOT-SAT / MOT-BAL | Copter | output at MOT_PWM_MAX; spread of mean outputs. Motors from SERVOn_FUNCTION, else FRAME_CLASS | project heuristics; MOT-BAL is informational, low confidence |
 | ATT-TRK-* | Copter | desired vs actual >15 deg for >=1 s | project heuristic |
+| MAG-FIELD / INTF / OFS / HEALTH | Copter | used compasses only | field 120-550 and 30% interference from ArduPilot docs; current fit is a project heuristic |
+| PWR-*, PM-* | all | POWR Vcc; PM long loops and internal errors | heuristics / firmware record; innovations are statistics only |
 | ERR-n | by table | firmware ERR events with resolution time | ERR table, verified where retrieved |
 
 Confidence (`conf_v1`) is separate from severity: points for >=50 samples, >=1 s duration, corroboration, or a firmware-logged event; minus for degraded log quality or contradictory evidence. Findings list `temporally_coincident` ids from other categories within 5 s: coincidence, not causation.

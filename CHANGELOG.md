@@ -1,4 +1,9 @@
 # Changelog
+## Unreleased
+- Fix: attitude, oscillation and altitude rules ignore time on the ground (arming sticks and touchdown raised false findings).
+- Flight summary (airborne time, distance, speed, altitude) and finding markers on PDF graphs.
+- Added board power, scheduler performance and EKF innovation modules.
+- Compass: per-instance field range, current correlation, offsets and health; disabled compasses are measured but not flagged.
 ## 0.2.0 (2026-12-21)
 Streaming decoder, contract 1.1, SQLite export, CLI, real-log parity test.
 ## 0.3.0 (2026-12-21)

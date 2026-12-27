@@ -49,13 +49,15 @@ class Pdf:
         s.y-=6
     def image(s,x,ytop,w):
         lw,lh,_,_=logo(); hh=w*lh/lw; s.op(f"q {w:.1f} 0 0 {hh:.1f} {x:.1f} {ytop-hh:.1f} cm /Im1 Do Q"); return hh
-    def graph(s,title,series,unit,hgt=88):
+    def graph(s,title,series,unit,hgt=88,marks=()):
         s.need(hgt+40); s.text(f"{title}  [{unit or 'unit not recorded in log'}]",8.5,True); x0=s.L; w=s.cw; y1=s.y-2; y0=y1-hgt; s.y=y0-3
         pts=[p for _,t,v in series for p in zip(t,v)]
         if not pts: return
         t0=min(p[0] for p in pts); t1=max(p[0] for p in pts); v0=min(p[1] for p in pts); v1=max(p[1] for p in pts)
         t1=t1 if t1>t0 else t0+1; v1=v1 if v1>v0 else v0+1
         s.op(f"0.6 G 0.5 w {x0} {y0:.1f} {w:.1f} {hgt} re S")
+        for m in marks:
+            if t0<=m<=t1: s.op(f"0.7 0 0 RG 0.4 w {x0+(m-t0)/(t1-t0)*w:.1f} {y0:.1f} m {x0+(m-t0)/(t1-t0)*w:.1f} {y1:.1f} l S")
         for i,(n,t,v) in enumerate(series):
             c=PAL[i%6]; step=max(1,len(t)//400); P=list(zip(t,v))[::step]
             s.op(f"{c[0]} {c[1]} {c[2]} RG 0.8 w "+" ".join(f"{x0+(a-t0)/(t1-t0)*w:.1f} {y0+(b-v0)/(v1-v0)*hgt:.1f} {'m' if k==0 else 'l'}" for k,(a,b) in enumerate(P))+" S")
@@ -104,6 +106,11 @@ def make_pdf(bundle,generated,groups=None):
     P.h("1. Flight metadata")
     P.table(["Item","Value"],[["Vehicle type",fmt(fw["vehicle"])],["Firmware",fmt(fw["version"])],["Frame text",", ".join(fw["frame"]) or "unavailable"],["File size",f"{r['file']['size_bytes']} bytes"],
       ["Log time span",("unavailable" if r["duration_s"] is None else f"{r['duration_s']:.1f} s")+" (log duration, not flight time)"],["Flight modes","; ".join(f"{ts(m['time_us'])} {m['name'] or m['number']}" for m in r["modes"]) or "unavailable"]],[1,3])
+    arms=r.get("armed_intervals_us") or []
+    P.text("Armed intervals: "+("; ".join(f"{ts(a)} to {ts(b)} ({(b-a)/1e6:.1f} s)" for a,b in arms) or "not recorded")+" (armed time, not airborne time).")
+    fl=r.get("flight_summary") or {}
+    val=lambda k,u:"Not available" if fl.get(k) is None else f"{fl[k]:.1f} {u}"
+    P.table(["Flight measure","Value (calculated)"],[["Airborne time",val("airborne_s","s")],["Ground distance",val("distance_m","m")],["Maximum ground speed",val("max_ground_speed_m_s","m/s")],["Maximum altitude (CTUN)",val("max_altitude_m","m")]],[2,3])
     P.h("2. Executive engineering summary")
     P.text(f"Findings: {sm['total']} ("+", ".join(f"{k} {v}" for k,v in sorted(sm['counts'].items()))+f"). Data quality: {sm['data_quality']}. Affected subsystems: {', '.join(sm['affected_subsystems']) or 'none'}.")
     for a in sm["primary_anomalies"]: P.text(f"- [{a['severity'].upper()}] {a['title']} ({a['id']}, phase {a['phase']})",indent=8)
@@ -125,7 +132,8 @@ def make_pdf(bundle,generated,groups=None):
     P.h("6. Relevant graphs")
     chs=bundle.get("channels",{}); sel=[g for g in chs if not groups or g in groups]
     for g in sel[:20]:
-        ss=chs[g]; P.graph(g,[(s["name"],s["t"],s["v"]) for s in ss[:4]],next((s.get("unit") for s in ss if s.get("unit")),None))
+        ss=chs[g]; P.graph(g,[(s["name"],s["t"],s["v"]) for s in ss[:4]],next((s.get("unit") for s in ss if s.get("unit")),None),marks=[f["start_us"]/1e6-t0 for f in fs])
+    if sel and fs: P.text("Red vertical lines mark the start time of each finding.",8,color=GREY)
     if not sel: P.text("Graph data unavailable.")
     if bundle.get("missing"): P.text("Not available in this log: "+"; ".join(f"{k} ({v})" for k,v in bundle["missing"].items()),8,color=GREY)
     P.h("7. Root-cause investigation")

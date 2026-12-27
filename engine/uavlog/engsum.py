@@ -5,7 +5,7 @@ CATS=[("vibration","Vibration analysis",("IMU-",),("imu.vibration_clipping",),["
  ("oscillation","Oscillation analysis",("OSC-",),("control.oscillation",),["Frequency analysis and automatic links to vibration/saturation are not implemented (see related findings)"]),
  ("drift","Drift analysis",("ALT-TRK",),("control.altitude",),["Attitude, position and estimator-based drift are not implemented; yaw tracking is covered under flight-control performance"]),
  ("control","Flight-control performance",("ATT-TRK","MOT-SAT"),("attitude.tracking","motor.outputs"),["Overshoot, response delay and per-phase comparison are not implemented"]),
- ("other","Additional observations",("MOT-BAL","BAT-","GPS-","EKF-","ERR-"),("motor.outputs","battery.power","gps.quality","ekf.health","rc.link","events.failsafe"),["Compass inconsistency, sensor disagreement and ESC telemetry are not implemented"])]
+ ("other","Additional observations",("MOT-BAL","BAT-","GPS-","EKF-","ERR-","MAG-","PWR-","PM-"),("motor.outputs","battery.power","gps.quality","ekf.health","rc.link","events.failsafe"),["Compass inconsistency, sensor disagreement and ESC telemetry are not implemented"])]
 SAFETY="This summary is not a safety assessment. The absence of triggered rules does not show that the aircraft or flight was healthy or that the aircraft is safe to fly."
 def engineering_summary(r):
     fs=sorted(flat(r),key=lambda f:(SEV.index(f["severity"]),f["start_us"])); st={m["module"]:m["status"] for m in r["diagnostics"]}; cats=[]
