@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.yottec.uavlog.filter.ui.FilterReviewTab
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import org.json.JSONArray
@@ -226,9 +227,9 @@ fun JSONArray.strs() = (0 until length()).map { getString(it) }
     j != null -> {
       BackHandler { s.open = null }
       FlightShell(s.tab, { s.tab = it }) {
-        if (s.tab != 6) PenSketch(listOf("airframe", "fc", "motor", "gps", "power", "rc", "gps", "rc", "fc", "airframe")[s.tab])
+        if (s.tab != 6) PenSketch(listOf("airframe", "fc", "motor", "gps", "power", "rc", "gps", "rc", "fc", "airframe", "motor")[s.tab])
         when (s.tab) { 0 -> Overview(j); 1 -> Summary(j); 2 -> Analysis(s, j); 3 -> Findings(s, j); 4 -> RootCause(j); 5 -> Actions(j)
-          6 -> Graphs(s, j.getJSONObject("channels"), j.optJSONObject("missing")); 7 -> Timeline(s, j); 8 -> Data(j); else -> Reports(s) }
+          6 -> Graphs(s, j.getJSONObject("channels"), j.optJSONObject("missing")); 7 -> Timeline(s, j); 8 -> Data(j); 9 -> Reports(s); else -> FilterReviewTab(viewModel(), s.openDir) }
       }
     }
     s.screen == "settings" -> { BackHandler { s.screen = "home" }; Box(Modifier.fillMaxSize()) { PenSketch("fc"); SettingsScreen(s) } }

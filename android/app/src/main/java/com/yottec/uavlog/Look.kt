@@ -77,7 +77,7 @@ private val Head = FontFamily(android.graphics.Typeface.create("sans-serif-conde
 
 /** Flight navigation: side rail on wide screens, scrolling tabs on phones. */
 @Composable fun FlightShell(tab: Int, pick: (Int) -> Unit, content: @Composable BoxScope.() -> Unit) {
-  val names = listOf("Overview", "Summary", "Analysis", "Findings", "Root cause", "Actions", "Graphs", "Timeline", "Data", "Reports")
+  val names = listOf("Overview", "Summary", "Analysis", "Findings", "Root cause", "Actions", "Graphs", "Timeline", "Data", "Reports", "Filter review")
   BoxWithConstraints(Modifier.fillMaxSize()) {
     if (maxWidth > 700.dp) Row {
       Column(Modifier.width(160.dp).verticalScroll(rememberScrollState())) { names.forEachIndexed { i, n ->

@@ -8,6 +8,27 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: '3.10'}
       - run: pip install -r backend/requirements.txt -r tests/requirements.txt && pytest
+  filter-parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: '17'}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.10'}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.11.1'}
+      - name: Build cases with the official ArduPilot tool
+        run: bash tests/filter_parity/build_fixtures.sh "$RUNNER_TEMP/filter"
+      - name: Filter review unit and parity tests
+        run: FILTER_FIXTURES="$RUNNER_TEMP/filter" gradle -p android :app:testDebugUnitTest --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: filter-parity-report
+          path: android/app/build/reports/tests
   apk:
     runs-on: ubuntu-latest
     steps:
