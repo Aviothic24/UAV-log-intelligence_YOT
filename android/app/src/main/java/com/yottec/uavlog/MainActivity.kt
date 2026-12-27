@@ -151,25 +151,34 @@ fun JSONArray.strs() = (0 until length()).map { getString(it) }
   }
 }
 
-@Composable fun exportButtons(s: Store, done: () -> Unit = {}) {
-  val pdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { it?.let { u -> s.export(u, "pdf") }; done() }
-  val word = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document")) { it?.let { u -> s.export(u, "docx") }; done() }
-  val earth = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.google-earth.kml+xml")) { it?.let { u -> s.export(u, "kml") }; done() }
-  Column {
+@Composable fun ExportButtons(s: Store) {
+  val pdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { it?.let { u -> s.export(u, "pdf") } }
+  val word = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document")) { it?.let { u -> s.export(u, "docx") } }
   Row {
     Button({ pdf.launch(s.reportName("pdf")) }) { Text("PDF (.pdf)") }
     Spacer(Modifier.width(12.dp))
     Button({ word.launch(s.reportName("docx")) }) { Text("Word (.docx)") }
   }
-  OutlinedButton({ earth.launch(s.reportName("kml")) }) { Text("Google Earth 3D path (.kml)") }
-  }
 }
 
+private const val EXPORT_PASSWORD = "UAV189"
+
 @Composable fun Reports(s: Store) {
-  Column(Modifier.padding(top = 12.dp)) {
-    Text("Choose the report format. Reports are created on this device.")
-    exportButtons(s)
-    Text(s.status)
+  var typed by remember { mutableStateOf("") }
+  var unlocked by remember { mutableStateOf(false) }
+  Column(Modifier.padding(top = 12.dp).verticalScroll(rememberScrollState())) {
+    if (!unlocked) {
+      Text("Enter the password to export the report.")
+      OutlinedTextField(typed, { typed = it }, label = { Text("Password") }, singleLine = true,
+        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+      Button({ unlocked = typed == EXPORT_PASSWORD; if (!unlocked) typed = "" }) { Text("Unlock export") }
+    } else {
+      Text("For satellite maps, enter your Google Maps Static API key. The flight coordinates are then sent to Google and internet is needed.")
+      OutlinedTextField(s.mapKey, s::saveMapKey, label = { Text("Google Maps API key (optional)") }, singleLine = true)
+      Text("Choose the report format.")
+      ExportButtons(s)
+      Text(s.status)
+    }
   }
 }
 
@@ -183,7 +192,7 @@ fun JSONArray.strs() = (0 until length()).map { getString(it) }
       Text("About and credits", style = MaterialTheme.typography.titleMedium)
       Text("Author: Rohit Kumar Rathore\nEmail: RohitRathore.uavision@gmail.com\nOrganisation: YOTTEC SYSTEMS PVT LTD.")
       Text("Privacy and data handling", style = MaterialTheme.typography.titleMedium)
-      Text("All decoding, diagnostics, graphs and PDF reports run on this device. Flight logs are copied into private app storage and are never uploaded. Cloud AI explanations are not part of this app version.")
+      Text("All decoding, diagnostics, graphs and PDF reports run on this device. Flight logs are copied into private app storage and are never uploaded. If you enter a Google Maps API key, exporting a report sends the flight path coordinates to Google. Cloud AI explanations are not part of this app version.")
       Text("Stored data", style = MaterialTheme.typography.titleMedium)
       Button({ if (sure) { s.deleteAll(); sure = false } else sure = true }, enabled = s.progress == null) { Text(if (sure) "Confirm: delete ALL stored flights" else "Delete all stored flights") } }
   }
@@ -235,16 +244,14 @@ fun JSONArray.strs() = (0 until length()).map { getString(it) }
 
 @Composable fun App(s: Store) {
   val j = s.open; val d = s.detail
-  if (j != null && s.askExport) AlertDialog(onDismissRequest = { s.askExport = false }, title = { Text("Analysis complete: export report?") },
-    text = { exportButtons(s) { s.askExport = false } }, confirmButton = { TextButton({ s.askExport = false }) { Text("Not now") } })
   when {
     j != null && d != null -> { BackHandler { s.detail = null }; Box(Modifier.fillMaxSize()) { PenSketch("rc"); FindingDetail(s, j, d) } }
     j != null -> {
       BackHandler { s.open = null }
       FlightShell(s.tab, { s.tab = it }) {
-        if (s.tab != 6) PenSketch(listOf("airframe", "fc", "motor", "gps", "power", "rc", "gps", "rc", "fc", "airframe", "motor")[s.tab])
+        if (s.tab != 6) PenSketch(listOf("airframe", "fc", "motor", "gps", "power", "rc", "gps", "rc", "fc", "motor", "airframe")[s.tab])
         when (s.tab) { 0 -> Overview(j); 1 -> Summary(j); 2 -> Analysis(s, j); 3 -> Findings(s, j); 4 -> RootCause(j); 5 -> Actions(j)
-          6 -> Graphs(s, j.getJSONObject("channels"), j.optJSONObject("missing")); 7 -> Timeline(s, j); 8 -> Data(j); 9 -> Reports(s); else -> FilterReviewTab(viewModel(), s.openDir) }
+          6 -> Graphs(s, j.getJSONObject("channels"), j.optJSONObject("missing")); 7 -> Timeline(s, j); 8 -> Data(j); 9 -> FilterReviewTab(viewModel(), s.openDir); else -> Reports(s) }
       }
     }
     s.screen == "settings" -> { BackHandler { s.screen = "home" }; Box(Modifier.fillMaxSize()) { PenSketch("fc"); SettingsScreen(s) } }

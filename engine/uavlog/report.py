@@ -67,6 +67,16 @@ class Pdf:
         s.y-=6
     def image(s,x,ytop,w):
         lw,lh,_,_=logo(); hh=w*lh/lw; s.op(f"q {w:.1f} 0 0 {hh:.1f} {x:.1f} {ytop-hh:.1f} cm /Im1 Do Q"); return hh
+    def photo(s,jpg,w,h,labels=()):
+        """JPEG placed unaltered, with small value labels on top."""
+        i=2
+        while jpg[i+1] not in(0xC0,0xC1,0xC2): i+=2+int.from_bytes(jpg[i+2:i+4],"big")
+        if not hasattr(s,"maps"): s.maps=[]
+        s.maps.append((int.from_bytes(jpg[i+7:i+9],"big"),int.from_bytes(jpg[i+5:i+7],"big"),jpg))
+        s.need(h+6); s.y-=h+4; s.op(f"q {w:.1f} 0 0 {h:.1f} {s.L} {s.y:.1f} cm /M{len(s.maps)-1} Do Q")
+        for fx,fy,t in labels:
+            x=min(max(s.L+fx*w+7,s.L),s.L+w-50); y=min(max(s.y+(1-fy)*h+9,s.y+24),s.y+h-12)
+            s.op(f"1 g {x:.1f} {y-2:.1f} {len(t)*3.6+4:.1f} 10 re f BT /F2 7 Tf 0 g {x+2:.1f} {y:.1f} Td ({esc(t)}) Tj ET")
     def graph(s,title,series,unit,hgt=88,spans=(),xlabel="Time (s)",lim=None):
         pts=[p for _,t,v in series for p in zip(t,v)]
         if not pts: return
@@ -99,7 +109,7 @@ class Pdf:
           b"<</Type/XObject/Subtype/Image/Width %d/Height %d/ColorSpace/DeviceGray/BitsPerComponent 8/Filter/FlateDecode/Length %d>>\nstream\n"%(lw,lh,len(al))+al+b"\nendstream"]
         def right(t,size,bold,y,col):
             x=s.W-s.R-len(t)*size*(.5 if bold else .46); return f"BT /F{2 if bold else 1} {size} Tf {col[0]} {col[1]} {col[2]} rg {x:.1f} {y:.1f} Td ({esc(t)}) Tj ET"
-        kids=[]
+        kids=[]; maps=getattr(s,"maps",[]); refs="".join(f"/M{j} {7+2*N+j} 0 R" for j in range(len(maps)))
         for i,p in enumerate(s.pages):
             top=s.H-22.7; hx=s.L+ww+8
             hd=[f"q {ww:.1f} 0 0 {hh} {s.L} {top-hh:.1f} cm /Im1 Do Q",f"BT /F2 11 Tf {NAVY[0]} {NAVY[1]} {NAVY[2]} rg {hx:.1f} {top-12:.1f} Td ({esc(COMPANY)}) Tj ET",
@@ -112,8 +122,10 @@ class Pdf:
             c="\n".join(hd+p).encode("latin-1","replace"); kids.append(f"{7+2*i} 0 R")
             ann="".join(f"<</Type/Annot/Subtype/Link/Rect[{s.L} {y-2:.1f} {s.W-s.R:.1f} {y+9:.1f}]/Border[0 0 0]/A<</S/URI/URI({u})>>>>" for y,u in getattr(s,"links",{}).get(i,[]))
             ann=f"/Annots[{ann}]" if ann else ""
-            objs.append(f"<</Type/Page/Parent 2 0 R/MediaBox[0 0 {s.W} {s.H}]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>/XObject<</Im1 5 0 R>>>>/Contents {8+2*i} 0 R{ann}>>".encode())
+            objs.append(f"<</Type/Page/Parent 2 0 R/MediaBox[0 0 {s.W} {s.H}]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>/XObject<</Im1 5 0 R{refs}>>>>/Contents {8+2*i} 0 R{ann}>>".encode())
             objs.append(b"<</Length %d>>\nstream\n"%len(c)+c+b"\nendstream")
+        for mw,mh,jpg in maps:
+            objs.append(b"<</Type/XObject/Subtype/Image/Width %d/Height %d/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length %d>>\nstream\n"%(mw,mh,len(jpg))+jpg+b"\nendstream")
         objs[1]=f"<</Type/Pages/Kids[{' '.join(kids)}]/Count {N}>>".encode()
         out=b"%PDF-1.4\n"; off=[]
         for i,o in enumerate(objs,1): off.append(len(out)); out+=b"%d 0 obj\n"%i+o+b"\nendobj\n"
@@ -228,14 +240,13 @@ def make_pdf(bundle,generated,groups=None,writer=Pdf):
     P.text(sm["safety_statement"],9,True)
     P.h("14. Analysis engine"); P.text(f"Engine {r['engine_version']}; ruleset {r['ruleset_version']}; data contract {r['contract_version']}.\nPrepared by {AUTHOR}, {EMAIL}.")
     return P.build(pretty(generated),f"Doc ULI-{r['file']['sha256'][:8].upper()}")
-def from_bundle_file(path,out,generated=None,groups=None):
+def from_bundle_file(path,out,generated=None,groups=None,map_key=None):
     import datetime, os
     b=json.load(open(path)); meta=os.path.join(os.path.dirname(path),"meta.txt")
     if os.path.exists(meta): b["filename"]=open(meta).readline().strip()
     g=generated or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
     from .docx import Docx
     from .brief import make
-    from .extras import kml
-    data=kml(b).encode() if out.lower().endswith(".kml") else make(b,g,Docx if out.lower().endswith(".docx") else Pdf)
+    data=make(b,g,Docx if out.lower().endswith(".docx") else Pdf,map_key)
     with open(out,"wb") as f: f.write(data)
     return out

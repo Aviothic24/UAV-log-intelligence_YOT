@@ -1,5 +1,6 @@
 # Changelog
 ## Unreleased
+- Satellite 3D path per flight (needs a Google Maps key), KML and export popup removed, export on the last tab behind a password.
 - Related parameters under each action, flight profile table, landscape 3D path view and Google Earth KML export.
 - New **Filter review** flight tab: offline port of ArduPilot Filter Review for raw IMU and batch gyro logs ([details](docs/FILTER_REVIEW.md)). Calculations are checked against the official scripts; the Android screens are not yet verified on a device. Includes GPL-3.0 code.
 - Report: Mission Planner message names, observations, takeoff coordinates with Google Maps link, flight path, mission items and onboard messages.

@@ -3,7 +3,7 @@ import math
 from .report import Pdf, nice, esc, pretty, PAL, NAVY, GREY, DOCS
 from .docx import Docx
 from .app_api import thin
-from .extras import related, profile, view, PAGE
+from .extras import related, profile, flights, satellite, map_error, PAGE
 # rule prefix: (plain title, what it means, what to do)
 PLAIN={"ATT-TRK":("Direction or tilt did not follow the command","For a short time the aircraft was not where the autopilot wanted it. The log does not show why.","Check the wind on the day, the propellers and motors, then repeat a gentle hover."),
  "IMU-":("Strong vibration","Shaking can confuse the autopilot's motion sensors.","Balance the propellers and check the motors and the autopilot mounting."),
@@ -51,22 +51,25 @@ def draw(P,title,series,unit,modes,spans):
         c=PAL[i%6]; x=x0+(i%2)*w/2; y=ly-(i//2)*9
         P.op(f"{c[0]} {c[1]} {c[2]} rg {x:.1f} {y:.1f} 8 4 re f"); say(x+11,y,lab,z=7)
     P.y=ly-(rows-1)*9-5
-def draw3d(P,title,lines,xs,ys):
-    """Landscape view filling the page width, with one scale on both axes."""
-    w=P.cw; hgt=210; P.need(hgt+40); P.text(title,9.5,True,NAVY); y0=P.y-hgt-4
-    x0,x1,v0,v1=min(xs),max(xs),min(ys),max(ys); k=min((w-30)/max(x1-x0,1),(hgt-30)/max(v1-v0,1))
-    X=lambda a:P.L+w/2+(a-(x0+x1)/2)*k; Y=lambda b:y0+hgt/2+(b-(v0+v1)/2)*k
+def draw3d(P,title,flight):
+    """Fallback drawing without a satellite image: same scale east, north and up."""
+    pr=lambda e,n,h:(e+0.5*n,0.45*n+h)
+    top=[pr(e,n,h) for e,n,h,_ in flight["pts"]]; low=[pr(e,n,0) for e,n,_,_ in flight["pts"]]
+    if isinstance(P,Docx):
+        line=lambda name,v:(name,[x for x,_ in v],[y for _,y in v])
+        series=[line("Flight path",top),line("Ground track",low)]+[line(f"{l} {n}",[pr(*q[:3])]) for l,n,q in flight["keys"]]
+        xs=[x for x,_ in top+low]; ys=[y for _,y in top+low]
+        P.graph(title,series,"",hgt=100,lim=(min(xs)-2,max(xs)+2,min(ys)-2,max(ys)+2),xlabel="3D drawing"); return
+    w=P.cw; hgt=200; P.need(hgt+30); P.text(title,9.5,True,NAVY); y0=P.y-hgt-4; pts=top+low
+    x0,x1=min(x for x,_ in pts),max(x for x,_ in pts); v0,v1=min(y for _,y in pts),max(y for _,y in pts)
+    k=min((w-60)/max(x1-x0,1),(hgt-30)/max(v1-v0,1)); X=lambda a:P.L+w/2+(a-(x0+x1)/2)*k; Y=lambda b:y0+hgt/2+(b-(v0+v1)/2)*k
+    path=lambda v:" ".join(f"{X(a):.1f} {Y(b):.1f} {'m' if i==0 else 'l'}" for i,(a,b) in enumerate(v))
     P.op(f"0.93 0.95 0.92 rg 0.6 G 0.5 w {P.L} {y0:.1f} {w:.1f} {hgt} re B")
-    style={"Flight path (3D)":"0 0.35 0.85 RG 1.4 w","Shadow on ground":"0.6 G 0.8 w","Height lines":"0.75 G 0.3 w"}
-    for i,(n,a,b) in enumerate(lines):
-        if len(a)==1:
-            c="0 0.55 0.2" if n.startswith("Takeoff") else "0.8 0.1 0.1"
-            P.op(f"{c} rg {X(a[0])-3:.1f} {Y(b[0])-3:.1f} 6 6 re f BT /F2 7 Tf {X(a[0])+5:.1f} {Y(b[0])+(4 if n.startswith('Takeoff') else -9):.1f} Td ({n}) Tj ET")
-    for n,a,b in sorted([l for l in lines if len(l[1])>1],key=lambda l:l[0]=="Flight path (3D)"):
-        P.op(style[n]+" "+" ".join(f"{X(p):.1f} {Y(q):.1f} {'m' if i==0 else 'l'}" for i,(p,q) in enumerate(zip(a,b)))+" S")
+    P.op(f"0.6 G 0.8 w {path(low)} S 0 0.35 0.85 RG 1.4 w {path(top)} S")
+    for l,_,q in flight["keys"]:
+        a,b=pr(*q[:3]); P.op(f"0.8 0.1 0.1 rg {X(a)-2:.1f} {Y(b)-2:.1f} 4 4 re f BT /F2 7 Tf {X(a)+4:.1f} {Y(b)+2:.1f} Td ({l} {q[2]:.1f} m) Tj ET")
     P.y=y0-6
-    P.text("Blue: flight path. Grey: shadow on the ground. Green: takeoff. Red: landing.",7,color=GREY)
-def make(bundle,generated,writer=Pdf):
+def make(bundle,generated,writer=Pdf,map_key=None,fetch=None):
     r=bundle["report"]; t0=bundle.get("t0_s",0); P=writer(); ch=bundle.get("channels",{}); fl=r.get("flight_summary") or {}; fw=r["firmware"]
     fs=[f for m in r["diagnostics"] for f in m["findings"]]; st={m["module"]:m["status"] for m in r["diagnostics"]}
     air=[f for f in fs if f["phase"]!="disarmed"]; rel=lambda us:us/1e6-t0
@@ -155,12 +158,18 @@ def make(bundle,generated,writer=Pdf):
         if rows:
             P.table(["Flight","Takeoff (lat, lon)","Landing (lat, lon)","Time in air"],rows,[1,2.3,2.3,1.3])
             for k,(a,b) in enumerate(fl.get("airborne_intervals_us",[])): P.link(f"Open takeoff {k+1} in Google Maps: {url(ll(near(rel(a))))}",url(ll(near(rel(a)))))
-        lines,k=view(bundle)
-        if lines:
-            xs=[x for _,a,_ in lines for x in a]; ys=[y for _,_,a in lines for y in a]; name=f"3D flight path (height shown x{k:g})"
-            if writer is Docx: P.graph(name,lines,"",hgt=100,lim=(min(xs)-2,max(xs)+2,min(ys)-2,max(ys)+2),xlabel="3D view (not to map scale)")
-            else: draw3d(P,name,lines,xs,ys)
-        P.text("For the satellite view in 3D, export the Google Earth (.kml) file from the app and open it in Google Earth.",8,color=GREY)
+        for k,f in enumerate(flights(bundle)):
+            title=f"Flight {k+1}: 3D flight path, distance flown {f['pts'][-1][3]:.0f} m, highest {max(q[2] for q in f['pts']):.1f} m"
+            img=None; why="no Google Maps API key was entered"
+            if map_key:
+                try: img=satellite(o,f,map_key,fetch)
+                except Exception as e: why=map_error(e)
+            if img:
+                P.need(270); P.text(title,9.5,True,NAVY); P.photo(img[0],P.cw*.86,P.cw*.43,[(x,y,f"{l} {h:.1f} m") for x,y,l,h in img[1]])
+                P.text("Yellow: flight path, raised by its height. White: ground track. Imagery from Google Maps.",7,color=GREY)
+            else:
+                draw3d(P,title,f); P.text(f"Satellite image not included: {why}.",8,color=GREY)
+            P.table(["Point","Meaning","Height (m)","Distance flown (m)"],[[l,n,f"{q[2]:.1f}",f"{q[3]:.0f}"] for l,n,q in f["keys"]],[.6,2.4,1,1.4])
     else: P.text("No GPS position data to show.")
     P.h("Flight mission")
     mi=bundle.get("mission") or []; CMD={16:"Waypoint",20:"Return to launch",21:"Land",22:"Takeoff",178:"Change speed",19:"Loiter for a time"}
@@ -172,11 +181,11 @@ def make(bundle,generated,writer=Pdf):
     msgs=[]; seen=set()
     for e in bundle.get("timeline",[]):
         t=e["text"]
-        if t not in seen and any(w in t for w in("PreArm","Failsafe","EKF","alive","Crash","Error","Mission","mission")): seen.add(t); msgs.append([clock(e["t"]),t])
+        if t not in seen and any(w in t for w in("PreArm","Failsafe","Crash","Error")): seen.add(t); msgs.append([clock(e["t"]),t])
     if msgs:
         P.h("Onboard messages (MSG)"); P.table(["Time","Message"],msgs[:10],[1,6])
     cols=profile(bundle)
     if cols:
-        P.need(200); P.h("Flight profile")
+        P.need(185); P.h("Flight profile")
         P.table(["Stage"]+[f"Flight {i+1}" for i in range(len(cols))],[[key]+[c[key] for c in cols] for key in cols[0]],[1.2]+[2]*len(cols))
     return P.build(pretty(generated),f"Doc ULI-{r['file']['sha256'][:8].upper()}")

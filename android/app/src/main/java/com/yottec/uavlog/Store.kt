@@ -23,7 +23,9 @@ class Store(app: Application) : AndroidViewModel(app) {
   var flights by mutableStateOf(listOf<Flight>()); private set
   var open by mutableStateOf<JSONObject?>(null)
   var status by mutableStateOf(""); private set
-  var askExport by mutableStateOf(false)
+  private val prefs = app.getSharedPreferences("report", 0)
+  var mapKey by mutableStateOf(prefs.getString("mapKey", "") ?: ""); private set
+  fun saveMapKey(k: String) { mapKey = k.trim(); prefs.edit().putString("mapKey", mapKey).apply() }
   var progress by mutableStateOf<Float?>(null); private set
   var from by mutableStateOf(0f); var to by mutableStateOf(1f); var end = 1f
   var cursor by mutableStateOf<Float?>(null)
@@ -55,7 +57,7 @@ class Store(app: Application) : AndroidViewModel(app) {
       status = try {
         withContext(Dispatchers.IO) {
           val out = File(getApplication<Application>().cacheDir, "report.$ext")
-          Python.getInstance().getModule("uavlog.report").callAttr("from_bundle_file", File(d, "result.json").path, out.path)
+          Python.getInstance().getModule("uavlog.report").callAttr("from_bundle_file", File(d, "result.json").path, out.path, null, null, mapKey)
           getApplication<Application>().contentResolver.openOutputStream(uri)!!.use { o -> out.inputStream().use { it.copyTo(o) } }
           out.delete()
         }
@@ -143,7 +145,7 @@ class Store(app: Application) : AndroidViewModel(app) {
           openDir = dest
           j
         }
-        status = ""; refresh(); present(json); askExport = true
+        status = ""; refresh(); present(json)
       } catch (e: Throwable) {
         status = if (l.stop) "Cancelled" else "Import failed: ${e.message}"
       } finally { tmp.deleteRecursively(); progress = null }

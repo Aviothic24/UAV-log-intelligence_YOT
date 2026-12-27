@@ -52,6 +52,9 @@ class Docx(Pdf):
     def table(s,head,rows,widths,size=8): s.add(table([head]+rows,widths,size=size)); s.add(para("",after=40))
     def image(s,x,ytop,w):
         lw,lh,_,_=logo(); s.add(para(picture("rIdLogo",w,w*lh/lw,s.nid()),'<w:jc w:val="center"/>')); return w*lh/lw
+    def photo(s,jpg,w,h,labels=()):
+        if not hasattr(s,"maps"): s.maps=[]
+        s.maps.append(jpg); s.add(para(picture(f"rIdM{len(s.maps)-1}",w,h,s.nid())))
     def graph(s,name,series,unit,hgt=88,spans=(),xlabel="Time (s)",lim=None):
         pts=[(a,b) for _,t,v in series for a,b in zip(t,v)]
         if not pts: return
@@ -75,7 +78,7 @@ class Docx(Pdf):
         s.charts.append(f'<?xml version="1.0" encoding="UTF-8"?><c:chartSpace {NS}><c:chart>{title(name)}<c:autoTitleDeleted val="0"/><c:plotArea><c:layout/>'
           f'<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>{xml}<c:axId val="1"/><c:axId val="2"/></c:scatterChart>'
           f'{axis(1,2,"b",xlabel,x0,x1)}{axis(2,1,"l",unit or "unit not recorded",y0,y1)}</c:plotArea><c:legend><c:legendPos val="b"/>'+"".join(f'<c:legendEntry><c:idx val="{j}"/><c:delete val="1"/></c:legendEntry>' for j in range(hide,k))+f'<c:overlay val="0"/></c:legend><c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart></c:chartSpace>')
-        i=len(s.charts); s.add(para(drawing(f'<c:chart r:id="rIdC{i}"/>',"http://schemas.openxmlformats.org/drawingml/2006/chart",500,360 if lim else max(hgt*2,190),s.nid())))
+        i=len(s.charts); s.add(para(drawing(f'<c:chart r:id="rIdC{i}"/>',"http://schemas.openxmlformats.org/drawingml/2006/chart",500,250 if lim else max(hgt*2,190),s.nid())))
     def build(s,date,docno):
         lw,lh,_,_=logo(); rule=lambda side:f'<w:pBdr><w:{side} w:val="single" w:sz="8" w:color="{hx(NAVY)}"/></w:pBdr>'
         right='<w:jc w:val="right"/>'
@@ -92,15 +95,16 @@ class Docx(Pdf):
         x='<?xml version="1.0" encoding="UTF-8"?>'
         rels=lambda l:x+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+"".join(f'<Relationship Id="{i}" Type="{OD}{t}" Target="{g}"/>' for i,t,g in l)+'</Relationships>'
         W="application/vnd.openxmlformats-officedocument."
-        types=(x+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>'
+        types=(x+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/>'
           +"".join(f'<Override PartName="/word/{p}.xml" ContentType="{W}{t}+xml"/>' for p,t in[("document","wordprocessingml.document.main"),("styles","wordprocessingml.styles"),("header1","wordprocessingml.header"),("footer1","wordprocessingml.footer")]+[(f"charts/chart{i+1}","drawingml.chart") for i in range(len(s.charts))])+'</Types>')
         styles=f'{x}<w:styles {NS}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="19"/></w:rPr></w:rPrDefault></w:docDefaults></w:styles>'
         out=io.BytesIO()
         with zipfile.ZipFile(out,"w",zipfile.ZIP_DEFLATED) as z:
             z.writestr("[Content_Types].xml",types); z.writestr("_rels/.rels",rels([("rId1","officeDocument","word/document.xml")]))
             z.writestr("word/document.xml",f'{x}<w:document {NS}><w:body>{brk.join("".join(p) for p in s.pages)}{sect}</w:body></w:document>')
-            z.writestr("word/_rels/document.xml.rels",rels([("rIdS","styles","styles.xml"),("rIdH","header","header1.xml"),("rIdF","footer","footer1.xml"),("rIdLogo","image","media/logo.png")]+[(f"rIdC{i+1}","chart",f"charts/chart{i+1}.xml") for i in range(len(s.charts))]))
+            z.writestr("word/_rels/document.xml.rels",rels([("rIdS","styles","styles.xml"),("rIdH","header","header1.xml"),("rIdF","footer","footer1.xml"),("rIdLogo","image","media/logo.png")]+[(f"rIdM{i}","image",f"media/map{i}.jpg") for i in range(len(getattr(s,"maps",[])))]+[(f"rIdC{i+1}","chart",f"charts/chart{i+1}.xml") for i in range(len(s.charts))]))
             z.writestr("word/styles.xml",styles); z.writestr("word/header1.xml",f'{x}<w:hdr {NS}>{head}</w:hdr>'); z.writestr("word/footer1.xml",f'{x}<w:ftr {NS}>{foot}</w:ftr>')
             z.writestr("word/_rels/header1.xml.rels",rels([("rIdLogo","image","media/logo.png")])); z.writestr("word/media/logo.png",png())
+            for i,m in enumerate(getattr(s,"maps",[])): z.writestr(f"word/media/map{i}.jpg",m)
             for i,c in enumerate(s.charts): z.writestr(f"word/charts/chart{i+1}.xml",c)
         return out.getvalue()

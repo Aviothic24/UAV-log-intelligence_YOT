@@ -1,6 +1,6 @@
-"""Related parameters, per-flight profile, 3D path projection and Google Earth (KML) export."""
+"""Related parameters, per-flight profile and per-flight 3D paths on Google satellite images."""
 import math
-from xml.sax.saxutils import escape
+import urllib.request, urllib.parse, urllib.error
 PARAMS={"ATT-TRK-Yaw":("ATC_ANG_YAW_P","ATC_RAT_YAW_P","ATC_RAT_YAW_I","ATC_ACCEL_Y_MAX","MOT_YAW_HEADROOM"),
  "ATT-TRK-Roll":("ATC_ANG_RLL_P","ATC_RAT_RLL_P","ATC_RAT_RLL_D","ATC_ACCEL_R_MAX"),"ATT-TRK-Pitch":("ATC_ANG_PIT_P","ATC_RAT_PIT_P","ATC_RAT_PIT_D","ATC_ACCEL_P_MAX"),
  "OSC-":("ATC_RAT_RLL_P","ATC_RAT_RLL_D","ATC_RAT_PIT_P","ATC_RAT_PIT_D","INS_GYRO_FILTER"),"ERR-5":("FS_THR_ENABLE","FS_THR_VALUE","RC_FS_TIMEOUT"),
@@ -49,33 +49,48 @@ def path3d(bundle):
     """[(t, east, north, height above home)] using the logged CTUN altitude."""
     alt=series(bundle,"CTUN.Alt")
     return [(t,e,n,max(at(alt,t) or 0,0)) for t,e,n in bundle.get("path") or []] if alt else []
-def view(bundle):
-    """Oblique projection. Returns named polylines [(name,x,y)] and height scale factor."""
-    p=path3d(bundle)
-    if len(p)<2: return [],1
-    span=max(max(q[1] for q in p)-min(q[1] for q in p),max(q[2] for q in p)-min(q[2] for q in p),1)
-    k=max(1,round(0.5*span/max(max(q[3] for q in p),1),1))
-    pr=lambda e,n,h:(e+0.5*n,0.45*n+h*k)
-    line=lambda name,pts:(name,[x for x,_ in pts],[y for _,y in pts])
-    out=[line("Flight path (3D)",[pr(e,n,h) for _,e,n,h in p]),line("Shadow on ground",[pr(e,n,0) for _,e,n,_ in p])]
-    step=max(1,len(p)//14)
-    drops=[]
-    for _,e,n,h in p[::step]: drops+= [pr(e,n,0),pr(e,n,h),pr(e,n,0)]
-    out.append(line("Height lines",drops))
-    r=bundle["report"]; t0=bundle.get("t0_s",0)
-    for i,(a,b) in enumerate((r.get("flight_summary") or {}).get("airborne_intervals_us",[])):
-        for lab,us in(("Takeoff",a),("Landing",b)):
-            q=min(p,key=lambda q:abs(q[0]-(us/1e6-t0))); out.append(line(f"{lab} {i+1}",[pr(q[1],q[2],q[3])]))
-    return out,k
-def kml(bundle):
-    o=bundle.get("origin"); p=path3d(bundle)
-    if not o or len(p)<2: raise ValueError("No GPS path to export")
-    c=lambda e,n,h:f"{o[1]+e/(111195.0*math.cos(math.radians(o[0]))):.7f},{o[0]+n/111195.0:.7f},{h:.1f}"
-    marks=""; t0=bundle.get("t0_s",0)
-    for i,(a,b) in enumerate((bundle["report"].get("flight_summary") or {}).get("airborne_intervals_us",[])):
-        for lab,us in(("Takeoff",a),("Landing",b)):
-            q=min(p,key=lambda q:abs(q[0]-(us/1e6-t0))); marks+=f"<Placemark><name>{lab} {i+1}</name><Point><altitudeMode>relativeToGround</altitudeMode><coordinates>{c(*q[1:])}</coordinates></Point></Placemark>"
-    coords=" ".join(c(*q[1:]) for q in p)
-    return ('<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
-      f'<name>{escape(bundle.get("filename") or "Flight path")}</name><Style id="p"><LineStyle><color>ff00ffff</color><width>3</width></LineStyle><PolyStyle><color>5500ffff</color></PolyStyle></Style>'
-      f'<Placemark><name>Flight path</name><styleUrl>#p</styleUrl><LineString><extrude>1</extrude><altitudeMode>relativeToGround</altitudeMode><coordinates>{coords}</coordinates></LineString></Placemark>{marks}</Document></kml>')
+M=111195.0   # metres per degree of latitude
+def flights(bundle):
+    """One entry per take-off: path points (east, north, height, distance flown) and lettered key points."""
+    p=path3d(bundle); t0=bundle.get("t0_s",0); out=[]
+    for a,b in (bundle["report"].get("flight_summary") or {}).get("airborne_intervals_us",[]):
+        q=[x for x in p if a/1e6-t0<=x[0]<=b/1e6-t0]
+        if len(q)<2: continue
+        d=[0.0]
+        for u,v in zip(q,q[1:]): d.append(d[-1]+math.hypot(v[1]-u[1],v[2]-u[2]))
+        pts=[(x[1],x[2],x[3],m) for x,m in zip(q,d)]
+        near=lambda f:min(range(len(d)),key=lambda i:abs(d[i]-f*d[-1]))
+        keys=[("A","Takeoff",0),("B","One third of path",near(1/3)),("H","Highest point",max(range(len(pts)),key=lambda i:pts[i][2])),("C","Two thirds of path",near(2/3)),("L","Landing",len(pts)-1)]
+        out.append({"pts":pts,"keys":[(l,n,pts[i]) for l,n,i in keys]})
+    return out
+def world(lat,lon,z):
+    n=256*2**z; s=math.sin(math.radians(lat))
+    return (lon+180)/360*n,(0.5-math.log((1+s)/(1-s))/(4*math.pi))*n
+def satellite(origin,flight,key,fetch=None):
+    """Google Static Maps satellite image with the path drawn by Google. Height is drawn towards the top of the image.
+    Returns (jpeg bytes, label positions as fractions from left/top). The image itself is not altered afterwards."""
+    ll=lambda e,n:(origin[0]+n/M,origin[1]+e/(M*math.cos(math.radians(origin[0]))))
+    pts=flight["pts"]; step=max(1,len(pts)//70); p=pts[::step]+[pts[-1]]
+    ground=[ll(e,n) for e,n,_,_ in p]; high=[ll(e,n+h) for e,n,h,_ in p]; both=ground+high
+    c=((min(a for a,_ in both)+max(a for a,_ in both))/2,(min(b for _,b in both)+max(b for _,b in both))/2)
+    for z in range(20,0,-1):
+        w=[world(a,b,z) for a,b in both]
+        if max(x for x,_ in w)-min(x for x,_ in w)<=520 and max(y for _,y in w)-min(y for _,y in w)<=250: break
+    txt=lambda v:"|".join(f"{a:.6f},{b:.6f}" for a,b in v)
+    q=[("center",f"{c[0]:.6f},{c[1]:.6f}"),("zoom",z),("size","640x320"),("scale",2),("maptype","satellite"),("format","jpg"),
+       ("path","color:0xffffffaa|weight:2|"+txt(ground))]
+    q+=[("path","color:0xffffff88|weight:1|"+txt([ground[i],high[i]])) for i in range(0,len(p),max(1,len(p)//14))]
+    q.append(("path","color:0xffff00ff|weight:4|"+txt(high)))
+    lab=[]; cx,cy=world(*c,z)
+    for letter,_,(e,n,h,_) in flight["keys"]:
+        top=ll(e,n+h); color="green" if letter=="A" else "red" if letter=="L" else "yellow"
+        q.append(("markers",f"color:{color}|label:{letter}|{top[0]:.6f},{top[1]:.6f}"))
+        x,y=world(*top,z); lab.append(((x-cx+320)/640,(y-cy+160)/320,letter,h))
+    url="https://maps.googleapis.com/maps/api/staticmap?"+urllib.parse.urlencode(q+[("key",key)])
+    data=(fetch or (lambda u:urllib.request.urlopen(u,timeout=20).read()))(url)
+    if data[:2]!=b"\xff\xd8": raise ValueError("Google did not return a map image")
+    return data,lab
+def map_error(e):   # never include the URL: it holds the API key
+    if isinstance(e,urllib.error.HTTPError): return f"Google refused the request (HTTP {e.code}); check the API key and billing"
+    if isinstance(e,urllib.error.URLError): return "no internet connection"
+    return str(e) if isinstance(e,ValueError) else type(e).__name__

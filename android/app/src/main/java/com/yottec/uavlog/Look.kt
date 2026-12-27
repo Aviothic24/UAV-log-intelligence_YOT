@@ -63,7 +63,7 @@ private val Head = FontFamily(android.graphics.Typeface.create("sans-serif-conde
       item { val latest = s.flights.firstOrNull()
         Text("Open the latest flight", Modifier.padding(top = 16.dp), color = Muted)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          listOf("Graphs" to 6, "Engineering analysis" to 2, "Findings" to 3, "Reports" to 9).forEach { (n, t) ->
+          listOf("Graphs" to 6, "Engineering analysis" to 2, "Findings" to 3, "Reports" to 10).forEach { (n, t) ->
             OutlinedButton({ latest?.let { s.show(it, t) } }, enabled = latest != null) { Text(n) } } } }
     }
   }
@@ -77,7 +77,7 @@ private val Head = FontFamily(android.graphics.Typeface.create("sans-serif-conde
 
 /** Flight navigation: side rail on wide screens, scrolling tabs on phones. */
 @Composable fun FlightShell(tab: Int, pick: (Int) -> Unit, content: @Composable BoxScope.() -> Unit) {
-  val names = listOf("Overview", "Summary", "Analysis", "Findings", "Root cause", "Actions", "Graphs", "Timeline", "Data", "Reports", "Filter review")
+  val names = listOf("Overview", "Summary", "Analysis", "Findings", "Root cause", "Actions", "Graphs", "Timeline", "Data", "Filter review", "Reports")
   BoxWithConstraints(Modifier.fillMaxSize()) {
     if (maxWidth > 700.dp) Row {
       Column(Modifier.width(160.dp).verticalScroll(rememberScrollState())) { names.forEachIndexed { i, n ->

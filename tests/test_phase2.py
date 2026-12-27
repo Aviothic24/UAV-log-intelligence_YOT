@@ -49,10 +49,22 @@ def test_log_multiplier_applied_once():
     from uavlog.app_api import scale
     d={"PM":{"fields":["Load"],"format":"H","multipliers":{"Load":0.1}},"ATT":{"fields":["Roll"],"format":"c","multipliers":{"Roll":0.01}}}
     assert list(scale(d,"PM.Load",[353]))==[35.3] and scale(d,"ATT.Roll #1",[2.5])==[2.5]
-def test_related_params_only_recorded_and_kml():
-    import xml.dom.minidom
-    from uavlog.extras import related, kml
+def test_related_params_only_recorded():
+    from uavlog.extras import related
     assert related("ATT-TRK-Yaw",{"ATC_ANG_YAW_P":4.5})=="ATC_ANG_YAW_P = 4.5" and related("ATT-TRK-Yaw",{})==""
-    b={"report":{"flight_summary":{"airborne_intervals_us":[[0,2000000]]}},"t0_s":0,"origin":[10,76],"path":[[0,0,0],[1,10,0]],
-       "channels":{"Altitude":[{"name":"CTUN.Alt","t":[0,1],"v":[0,5]}]}}
-    d=xml.dom.minidom.parseString(kml(b)); assert "76.0000000,10.0000000,0.0" in d.toxml() and "Takeoff 1" in d.toxml()
+def test_satellite_map_per_flight_and_key_never_printed(tmp_path):
+    import io, zipfile, pypdf, urllib.error
+    from PIL import Image
+    from uavlog.brief import make
+    from uavlog.docx import Docx
+    j=io.BytesIO(); Image.new("RGB",(1280,640),(40,90,40)).save(j,"JPEG"); urls=[]
+    def fetch(u): urls.append(u); return j.getvalue()
+    b={"report":analyze(HEAD),"t0_s":0,"origin":[10,76],"path":[[1,0,0],[2,10,5],[11,20,0],[12,25,5]],
+       "channels":{"Altitude":[{"name":"CTUN.Alt","t":[1,2,11,12],"v":[0,8,0,6],"min":0,"max":8,"mean":3,"unit":"m"}]}}
+    b["report"]["flight_summary"]={"airborne_intervals_us":[[1000000,2000000],[11000000,12000000]]}
+    pdf=make(b,"2026-01-01",map_key="SECRET",fetch=fetch); text=" ".join(p.extract_text() for p in pypdf.PdfReader(io.BytesIO(pdf)).pages)
+    assert len(urls)==2 and "maptype=satellite" in urls[0] and b"DCTDecode" in pdf and "Flight 2: 3D flight path" in text and "H 8.0 m" in text and "SECRET" not in text
+    assert "word/media/map1.jpg" in zipfile.ZipFile(io.BytesIO(make(b,"x",Docx,"SECRET",fetch))).namelist()
+    def bad(u): raise urllib.error.URLError(u)
+    t=" ".join(p.extract_text() for p in pypdf.PdfReader(io.BytesIO(make(b,"x",map_key="SECRET",fetch=bad))).pages)
+    assert "no internet connection" in t and "SECRET" not in t
