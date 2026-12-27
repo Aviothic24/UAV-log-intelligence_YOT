@@ -21,4 +21,11 @@ dependencies {
   implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
   implementation("androidx.core:core-splashscreen:1.0.1")
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+  testImplementation("junit:junit:4.13.2")
+}
+// Parity test cases live outside the project; rerun the tests whenever their location is given.
+tasks.withType<Test>().configureEach {
+  maxHeapSize = "1g"
+  testLogging { showStandardStreams = true }
+  if (System.getenv("FILTER_FIXTURES") != null) outputs.upToDateWhen { false }
 }

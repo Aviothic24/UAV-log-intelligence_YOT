@@ -1,5 +1,6 @@
 # Changelog
 ## Unreleased
+- New **Filter review** flight tab: offline port of ArduPilot Filter Review for raw IMU and batch gyro logs ([details](docs/FILTER_REVIEW.md)). Calculations are checked against the official scripts; the Android screens are not yet verified on a device. Includes GPL-3.0 code.
 - Fix: attitude, oscillation and altitude rules ignore time on the ground (arming sticks and touchdown raised false findings).
 - Flight summary (airborne time, distance, speed, altitude) and finding markers on PDF graphs.
 - Added board power, scheduler performance and EKF innovation modules.
