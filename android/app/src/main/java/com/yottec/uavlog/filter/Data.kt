@@ -10,10 +10,15 @@ import java.nio.channels.FileChannel
 import kotlin.math.ceil
 import kotlin.math.floor
 
+/** A parameter that was changed while the log was recording. */
+class ParamChange(val name: String, val old: Double, val new: Double, val time: Double)
+
 class Segment(val sampleTime: Double, val rate: Double, val offset: Int, val count: Int, val scale: Double)
 
 /** One gyro stream: raw IMU (float32) or batch sampler (int16 with a per-batch scale). */
-class Dataset(private val dir: File, val type: String, val instance: Int, val sensor: Int, val post: Boolean, val gyroRate: Double) {
+class Dataset(private val dir: File, val type: String, val instance: Int, val sensor: Int, var post: Boolean, val gyroRate: Double,
+              /** False when the log does not say whether these samples are before or after the filters. */
+              var known: Boolean = true) {
     val segments = ArrayList<Segment>()
     private val maps = HashMap<Char, ByteBuffer>()
     @Synchronized private fun map(axis: Char) = maps.getOrPut(axis) {
@@ -32,6 +37,7 @@ class Dataset(private val dir: File, val type: String, val instance: Int, val se
 class LogData(private val dir: File) {
     val first = HashMap<String, Double>(); val params = HashMap<String, Double>()
     val info = HashMap<String, String>(); val warnings = ArrayList<String>(); val datasets = ArrayList<Dataset>()
+    val changes = ArrayList<ParamChange>()
     private val seriesSize = HashMap<String, Int>(); private val loaded = HashMap<String, DoubleArray>()
     init {
         File(dir, "index.tsv").forEachLine { line ->
@@ -40,7 +46,8 @@ class LogData(private val dir: File) {
                 "param" -> { first[f[1]] = num(f[2]); params[f[1]] = num(f[3]) }
                 "info" -> info[f[1]] = f[2]
                 "warn" -> warnings += f[1]
-                "data" -> datasets += Dataset(dir, f[1], f[2].toInt(), f[3].toInt(), f[4] == "1", num(f[5]))
+                "data" -> datasets += Dataset(dir, f[1], f[2].toInt(), f[3].toInt(), f[4] == "1", num(f[5]), f[6] == "1")
+                "change" -> changes += ParamChange(f[1], num(f[2]), num(f[3]), num(f[4]))
                 "seg" -> datasets.last { it.type == f[1] && it.instance == f[2].toInt() }.segments +=
                     Segment(num(f[3]), num(f[4]), f[5].toInt(), f[6].toInt(), num(f[7]))
                 "series" -> seriesSize[f[1]] = f[2].toInt()
@@ -68,6 +75,9 @@ class LogData(private val dir: File) {
             val i = thr.indexOfFirst { it > 0 }; val j = thr.indexOfLast { it > 0 }
             if (i > 0 && j > 0) { a = maxOf(lo, ceil(t[i]).toInt() + 1); b = minOf(hi, floor(t[j]).toInt() - 1) }
         }
+        // Use the whole log when the flying time does not overlap any gyro data
+        val overlaps = b > a && datasets(type).any { d -> d.segments.any { it.sampleTime < b && it.sampleTime + it.count / it.rate > a } }
+        if (!overlaps) { a = lo; b = hi }
         return (lo..hi) to (a..b)
     }
     val primaryGyro: Int? get() {

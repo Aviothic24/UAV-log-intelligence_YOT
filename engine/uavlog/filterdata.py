@@ -6,17 +6,17 @@ commit 3e58f09. See android/app/src/main/java/com/yottec/uavlog/filter/NOTICE.md
 
 Cache layout: index.tsv (tab separated lines) plus little-endian binary columns.
 """
-import collections, mmap, os, re, struct, sys
+import collections, math, mmap, os, re, struct, sys
 from array import array
 from .decoder import Log, HEAD, Cancelled
 
-CACHE_VERSION = 1
+CACHE_VERSION = 2
 US2S = 1 / 1000000
 RAW_MAX_DT = 0.045
 RC = {f"C{i}" for i in range(1, 33)}
 WANT = {
     "GYR": ("I", "SampleUS", "GyrX", "GyrY", "GyrZ"), "ISBH": ("N", "type", "instance", "mul", "smp_cnt", "SampleUS", "smp_rate"),
-    "ISBD": ("N", "seqno", "x", "y", "z"), "IMU": ("I", "GHz"), "PARM": ("Name", "Value"),
+    "ISBD": ("N", "seqno", "x", "y", "z"), "IMU": ("I", "GHz"), "PARM": ("TimeUS", "Name", "Value"),
     "VER": ("BU", "FV", "FWS"), "MSG": ("Message",), "UNIT": ("Id", "Label"), "FMTU": ("FmtType", "UnitIds"),
     "ATT": ("TimeUS", "Roll", "Pitch"), "RATE": ("TimeUS", "AOut"), "POS": ("TimeUS", "RelHomeAlt"), "CTUN": ("TimeUS", "ThO"),
     "RPM": ("TimeUS", "I", "Instance", "RPM", "H", "rpm1", "rpm2"), "ESC": ("TimeUS", "I", "Instance", "RPM"),
@@ -64,7 +64,8 @@ def _read(data, progress=None, cancelled=None):
             for pos, (c, key) in enumerate(zip(fmt, names)):
                 if key not in keep: continue
                 if key not in m:
-                    m[key] = [] if c in TEXT or c == "a" else array("d")
+                    # gyro samples are float32 in the log; keeping them that way halves their memory
+                    m[key] = [] if c in TEXT or c == "a" else array("f" if name == "GYR" and c == "f" else "d")
                 plan.append((pos, c, m[key]))
         for pos, c, dst in plan:
             x = v[pos]
@@ -119,7 +120,7 @@ class _Writer:
         for k, v in have.items(): s.series(f"{prefix}.{k}", [msg[v][i] for i in ix])
 
 def _by_instance(msg, col):
-    groups = collections.defaultdict(list)
+    groups = collections.defaultdict(lambda: array("i"))
     for i, v in enumerate(msg[col]): groups[int(v)].append(i)
     return dict(sorted(groups.items()))
 
@@ -139,12 +140,18 @@ def extract(path, out_dir, listener=None):
                 msgs, log = _read(mm, progress, cancelled)
     w = _Writer(out_dir)
     w.line("cache", CACHE_VERSION)
-    first, last = {}, {}
+    first, last, changes = {}, {}, []
     parm = msgs.get("PARM", {})
-    for name, value in zip(parm.get("Name", ()), parm.get("Value", ())):
+    times = parm.get("TimeUS") or [0] * len(parm.get("Name", ()))
+    for name, value, t in zip(parm.get("Name", ()), parm.get("Value", ()), times):
+        if name in last and last[name] != value and not (math.isnan(value) and math.isnan(last[name])):
+            changes.append((name, last[name], value, t * US2S))
         first.setdefault(name, value); last[name] = value
     for name in first:
         w.line("param", name, repr(first[name]), repr(last[name]))
+    for name, old, new, t in changes:
+        if name.startswith(("INS_", "MOT_", "Q_M_", "SERVO", "FRAME", "SCHED_")):
+            w.line("change", name, repr(old), repr(new), repr(t))
     ver = msgs.get("VER", {})
     if ver.get("FV"): w.line("info", "fv", int(ver["FV"][0]))
     build = int(ver["BU"][0]) if ver.get("BU") else None
@@ -167,9 +174,10 @@ def extract(path, out_dir, listener=None):
         for i, ids in _by_instance(imu, "I").items():
             if i < 3 and gyr_ids[i] > 0: imu_rate[i] = sum(imu["GHz"][j] for j in ids) / len(ids)
 
-    def emit(kind, inst, sensor, post, segs, gyro_rate):
+    def emit(kind, inst, sensor, post, segs, gyro_rate, known):
+        """known: the log itself says whether these samples are before or after the filters."""
         if imu_rate.get(sensor) is not None: gyro_rate = max(imu_rate[sensor], gyro_rate)
-        w.line("data", kind, inst, sensor, int(post), repr(gyro_rate))
+        w.line("data", kind, inst, sensor, int(post), repr(gyro_rate), int(known))
         for sample_time, rate, start, count, scale in segs:
             w.line("seg", kind, inst, repr(sample_time), repr(rate), start, count, repr(scale))
 
@@ -177,9 +185,15 @@ def extract(path, out_dir, listener=None):
     if gyr and gyr.get("GyrX"):
         opt = int(first.get("INS_RAW_LOG_OPT", 0))
         post, prepost = bool(opt & 4), bool(opt & 8)
-        if post and prepost: post = False; w.line("warn", "Both post and pre+post raw logging options are set")
+        known = "INS_RAW_LOG_OPT" in first
+        if not known: w.line("warn", "INS_RAW_LOG_OPT is not in the log: confirm whether the gyro data is pre or post filter")
+        if post and prepost:
+            post, known = False, False; w.line("warn", "Both post and pre+post raw logging options are set")
+        if not num_gyro:
+            known = known and not prepost
+            w.line("warn", "INS_GYR_ID is not in the log: instance numbers are used as gyro numbers")
         for inst, ids in _by_instance(gyr, "I").items():
-            sensor, is_post = (inst - num_gyro, True) if prepost and inst >= num_gyro else (inst, post)
+            sensor, is_post = (inst - num_gyro, True) if prepost and num_gyro and inst >= num_gyro else (inst, post)
             if not 0 <= sensor < 3: continue
             time = array("d", (gyr["SampleUS"][j] for j in ids))
             runs = _split_raw(time)
@@ -191,7 +205,11 @@ def extract(path, out_dir, listener=None):
                     dst.extend(src[j] for j in ids[a:b])
                     segs.append((time[a] * US2S, rate, offset, b - a, 1.0)); offset += b - a
                 w.blob(f"raw_{inst}.{axis}", dst)
-            emit("raw", inst, sensor, is_post, segs, sum(r for _, _, r in runs) / len(runs))
+            bad = sum(1 for x in dst if not math.isfinite(x))
+            for axis, col in (("x", "GyrX"), ("y", "GyrY")):
+                bad += sum(1 for j in ids if not math.isfinite(gyr[col][j]))
+            if bad: w.line("warn", f"gyro instance {inst}: {bad} invalid samples; windows containing them are skipped")
+            emit("raw", inst, sensor, is_post, segs, sum(r for _, _, r in runs) / len(runs), known)
 
     isbh, isbd = msgs.get("ISBH"), msgs.get("ISBD")
     if isbh and isbd and isbd.get("N"):
@@ -221,18 +239,23 @@ def extract(path, out_dir, listener=None):
             opt = int(first.get("INS_LOG_BAT_OPT", 0))
             sensor_rate, post, prepost = bool(opt & 1), bool(opt & 2), bool(opt & 4)
             offset_instances = prepost or (post and sensor_rate)
-            if not offset_instances and max(batches) >= num_gyro:
-                w.line("warn", "pre and post instances without INS_LOG_BAT_OPT set, assuming pre-post")
-                offset_instances = True
+            known = "INS_LOG_BAT_OPT" in first
+            if not known: w.line("warn", "INS_LOG_BAT_OPT is not in the log: confirm whether the batch data is pre or post filter")
+            if not num_gyro:
+                known = known and not offset_instances
+                w.line("warn", "INS_GYR_ID is not in the log: instance numbers are used as gyro numbers")
+            elif not offset_instances and max(batches) >= num_gyro:
+                w.line("warn", "pre and post instances without the matching INS_LOG_BAT_OPT: confirm the filter stage")
+                offset_instances, known = True, False
             for inst, items in sorted(batches.items()):
-                sensor, is_post = (inst - num_gyro, True) if offset_instances and inst >= num_gyro else (inst, post and not prepost)
+                sensor, is_post = (inst - num_gyro, True) if offset_instances and num_gyro and inst >= num_gyro else (inst, post and not prepost)
                 if not 0 <= sensor < 3: continue
                 segs, off, out = [], 0, [array("h") for _ in range(3)]
                 for sample_time, rate, scale, xyz in items:
                     for a in range(3): out[a].extend(xyz[a])
                     segs.append((sample_time, rate, off, len(xyz[0]), scale)); off += len(xyz[0])
                 for axis, a in zip("xyz", out): w.blob(f"batch_{inst}.{axis}", a)
-                emit("batch", inst, sensor, is_post, segs, max(item[1] for item in items))
+                emit("batch", inst, sensor, is_post, segs, max(item[1] for item in items), known)
 
     g = msgs.get
     w.timed("att", g("ATT", {}), roll="Roll", pitch="Pitch")

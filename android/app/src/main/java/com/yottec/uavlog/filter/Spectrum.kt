@@ -37,7 +37,8 @@ class Fft(val n: Int) {
 
 /** Short time spectra of one dataset. mag[axis][window][bin], before window correction. */
 class Spectra(val bins: DoubleArray, val time: DoubleArray, val rate: Double, val window: Int,
-              val linearCorrection: Double, val energyCorrection: Double, val mag: Array<List<FloatArray>>) {
+              val linearCorrection: Double, val energyCorrection: Double, val mag: Array<List<FloatArray>>,
+              /** Windows left out because they contain invalid samples. */ val skipped: Int = 0) {
     val count get() = time.size
     val resolution get() = rate / window
 }
@@ -48,31 +49,56 @@ fun isPowerOfTwo(n: Int) = n > 1 && n and (n - 1) == 0
 fun windowSize(d: Dataset, rawWindow: Int, windowsPerBatch: Int) =
     if (d.type == "batch") floor(d.segments.first().count / (1 + (max(windowsPerBatch, 1) - 1) * 0.5)).toInt() else rawWindow
 
-fun spectra(d: Dataset, window: Int): Spectra {
+/**
+ * Sample rate of a dataset from all segments long enough to be analysed, weighted by length. Raw segment
+ * rates are first corrected: n samples span n-1 intervals.
+ */
+fun sampleRate(d: Dataset, window: Int): Double {
+    val used = d.segments.filter { it.count >= window }.ifEmpty { d.segments }
+    var sum = 0.0; var n = 0.0
+    for (s in used) {
+        sum += (if (d.type == "raw") s.rate * (s.count - 1) / s.count else s.rate) * s.count; n += s.count
+    }
+    return sum / n
+}
+
+/** webTool: reproduce the official page's use of the first segment's rate, for comparison tests. */
+fun spectra(d: Dataset, window: Int, webTool: Boolean = false): Spectra {
     require(isPowerOfTwo(window)) { "Window size must be a power of two (got $window)" }
     // As in the official tool, the first segment's sample rate is used for the whole dataset
     var sum = 0.0; repeat(d.segments.size) { sum += d.segments.first().rate }
-    val dt = d.segments.size / sum
+    val dt = if (webTool) d.segments.size / sum else 1 / sampleRate(d, window)
     val hann = DoubleArray(window) { 0.5 - 0.5 * cos((2 * PI / (window - 1)) * it) }
     var mean = 0.0; var energy = 0.0
     for (w in hann) { mean += w; energy += w * w }
     val spacing = (window * 0.5).roundToInt()
     val time = ArrayList<Double>(); val mag = Array(3) { ArrayList<FloatArray>() }
     val fft = Fft(window); val buf = DoubleArray(window)
+    var skipped = 0
     for (seg in d.segments) {
         if (seg.count < window) continue
         val n = (seg.count - window) / spacing + 1
-        for (i in 0 until n) time += (i * spacing + window * 0.5) * dt + seg.sampleTime
+        val data = Array(3) { d.read(it, seg) }
+        val usable = (0 until n).filter { i ->
+            data.all { x -> (i * spacing until i * spacing + window).all { x[it].isFinite() } } }
+        skipped += n - usable.size
+        for (i in usable) time += (i * spacing + window * 0.5) * dt + seg.sampleTime
         for (axis in 0..2) {
-            val x = d.read(axis, seg)
-            for (i in 0 until n) {
+            val x = data[axis]
+            for (i in usable) {
                 for (k in 0 until window) buf[k] = x[i * spacing + k] * hann[k]
                 mag[axis] += FloatArray(window / 2 + 1).also { fft.magnitudes(buf, it) }
             }
         }
     }
     return Spectra(DoubleArray(window / 2 + 1) { it / (window * dt) }, time.toDoubleArray(), 1 / dt, window,
-        1 / (mean / window), 1 / sqrt(energy / window), arrayOf(mag[0], mag[1], mag[2]))
+        1 / (mean / window), 1 / sqrt(energy / window), arrayOf(mag[0], mag[1], mag[2]), skipped)
+}
+
+/** Windows whose centre lies inside [start, end]; empty when the selection holds no data. */
+fun windowsWithin(time: DoubleArray, start: Double, end: Double): IntRange {
+    val a = time.indexOfFirst { it >= start }; val b = time.indexOfLast { it <= end }
+    return if (a < 0 || b < a) IntRange.EMPTY else a..b
 }
 
 /** Index range of the windows averaged for [start, end]; includes one window just outside, as the official tool does. */

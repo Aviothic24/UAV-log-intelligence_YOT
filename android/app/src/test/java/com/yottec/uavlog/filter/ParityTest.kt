@@ -46,7 +46,7 @@ class ParityTest {
         val session = Session(log)
         val base = Settings(type, initialParams(log), log.filterVersion,
             cfg["start"]?.toDouble() ?: window.first.toDouble(), cfg["end"]?.toDouble() ?: window.last.toDouble(),
-            window = cfg["window"]?.toInt() ?: 1024, windowsPerBatch = cfg["perBatch"]?.toInt() ?: 1,
+            window = cfg["window"]?.toInt() ?: 1024, windowsPerBatch = cfg["perBatch"]?.toInt() ?: 1, webTool = true,
             aliasing = when (cfg["alias"]) { "on" -> Aliasing.SHOW; "only" -> Aliasing.ONLY; else -> Aliasing.HIDE })
 
         for ((scale, tag) in listOf(Scale.LINEAR to "Linear", Scale.DB to "Log", Scale.PSD to "PSD")) {

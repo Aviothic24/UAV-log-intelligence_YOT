@@ -1,5 +1,6 @@
 # Changelog
 ## Unreleased
+- Filter review: estimate shown only from logged or confirmed settings; safe export and parameter file loading; fixes for sample rate, logging gaps, invalid samples and time range; touch cursor, pinch zoom, full screen graphs, multi-gyro spectra and an optional firmware model.
 - Satellite 3D path per flight (needs a Google Maps key), KML and export popup removed, export on the last tab behind a password.
 - Related parameters under each action, flight profile table, landscape 3D path view and Google Earth KML export.
 - New **Filter review** flight tab: offline port of ArduPilot Filter Review for raw IMU and batch gyro logs ([details](docs/FILTER_REVIEW.md)). Calculations are checked against the official scripts; the Android screens are not yet verified on a device. Includes GPL-3.0 code.

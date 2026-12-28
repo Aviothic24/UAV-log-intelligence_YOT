@@ -12,8 +12,21 @@ Open a flight, then the **Filter review** tab. The log needs high rate gyro data
 | Raw IMU logging | `INS_RAW_LOG_OPT` = 9 ([guide](https://ardupilot.org/copter/docs/common-raw-imu-logging.html)) |
 | Batch sampler | `INS_LOG_BAT_MASK` = 1, `INS_LOG_BAT_OPT` = 4 |
 
-Then: check the analysis time, look at **Spectrum**, change values in **Tune**, compare the estimate,
-and save a `.param` file. Nothing is written to the vehicle. Times are seconds since boot, as in the web tool.
+Times are seconds since boot, as in the web tool. Nothing is written to the vehicle.
+
+**Graphs.** Touch and slide one finger to read values. Pinch to zoom, move with two fingers, double tap to
+reset. A vertical swipe scrolls the page; use **Full screen** (landscape) to move the cursor freely.
+Line graphs zoom the frequency or time axis and rescale the other; spectrograms zoom both.
+
+**Logged and simulated.** Solid lines are logged data. Dashed lines and titles marked SIMULATED are calculated.
+
+**When no estimate is shown,** the page says why. It needs: a known pre-filter stage; every parameter used to be
+from the log, a loaded file, or confirmed by you; a confirmed filter version; tracking data for every enabled
+notch; valid values; and at least one active filter.
+
+**Model.** *Match web tool* (default) calculates as the official page does. *Flight firmware* keeps notch Q
+fixed, stops notches at 0.48 × sample rate and caps the low pass at 0.4 × sample rate. It follows ArduPilot
+`master` source, has not been compared with compiled firmware, and does not model the notch slew limit.
 
 ## Signal processing
 1. `engine/uavlog/filterdata.py` reads the log once and writes gyro samples and tracking sources to
@@ -55,33 +68,32 @@ samples to a local copy, so that throttle tracking runs on its real 12-motor out
 barometer. That log is not in the repository.
 
 ## Behaviour copied from the web tool
-These are kept so that results match. Some differ from the flight firmware or from what you might expect.
-
-- Notch Q is recalculated from the tracked frequency; the firmware fixes it from the configured values.
-- Notches stop at 0.5 × sample rate (firmware `master` uses 0.48), and tracking has no slew limit.
-- Without `VER.FV` (Copter 4.5 and older) filter version 1 is assumed. It can be changed in Tune.
-- The first segment's sample rate is used for the whole dataset.
-- Time averaging includes one window just outside the start and the end of the selection.
-- Raw data: the last sample of a segment is not used, and segment rates read slightly high.
+- Notches stop at 0.5 × sample rate and Q follows the tracked frequency (except in *Flight firmware* model).
+- Data with no `VER.FV` is shown as version 1 until you confirm or change it.
 - Batch data: a batch that ends the log is not used.
 - The PSD scale applies to the response plot too.
 
-## Differences from the web tool
-- A damaged or incomplete batch is dropped with a warning; the web tool rejects the whole log.
-- Export writes parameters that are in the log or that you changed. A checkbox writes all of them, as the web tool does.
-- The interface is different: it has no motor-source selector, per-harmonic line selector, FFT size field
-  for arbitrary batch values, or button that opens the separate Filter Tool. Response is shown for the selected gyro.
+## Deliberate differences from the web tool
+- The sample rate comes from all usable segments, not only the first.
+- Only windows inside the selected time are averaged; a selection in a logging gap shows nothing.
+- Invalid (NaN) samples remove only their own windows. A damaged batch is dropped, not the whole log.
+- No estimate or response is shown from unconfirmed values.
+- Export writes the low pass, every setting of each enabled notch and the enable flag of disabled ones, and
+  refuses unconfirmed or invalid values.
+
+The comparison tests run with `webTool = true`, which restores the first two behaviours.
 
 ## Limitations
-- **The Android screens have not been built or run.** The development environment could not reach the
-  Android repositories; screens were only type-checked against stand-in APIs. The calculation code was
-  compiled and tested on a desktop JVM with Kotlin 2.1.
+- **This version of the screens has not been built or run on Android.** It was type-checked against stand-in
+  APIs only. The calculation code was compiled and tested on a desktop JVM with Kotlin 2.1.
 - No speed or memory figures from a phone. On a desktop server, extracting 2.4 million raw samples took
-  3.2 s and 218 MB. On one core, a 25 s, 1 kHz selection took about 0.1 s for a spectrum, 0.06 s for the
+  4.6 s and 158 MB. On one core, a 25 s, 1 kHz selection took about 0.1 s for a spectrum, 0.06 s for the
   estimate and 0.2 s for the response. A long high rate log will take much longer.
 - Very long logs may not fit in the app's memory; spectra are held per gyro in memory.
 - No automatic motor peak detection (the web tool has none). No accelerometer, D-term or PID filter analysis.
 - At most three gyros.
+- The spectrogram and response show one gyro and axis at a time; only the spectrum overlays several.
+- Times are not converted to flight-relative time.
 - Estimates cover only the gyro low pass and harmonic notches and say nothing about flight stability.
 
 ## Test data still needed

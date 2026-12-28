@@ -38,7 +38,9 @@ class Response(val n: Int) {
 }
 
 /** INS_GYRO_FILTER: two pole Butterworth low pass. */
-fun lowPass(h: Response, z: ZGrid, cutoff: Double) {
+fun lowPass(h: Response, z: ZGrid, requested: Double, firmware: Boolean = false) {
+    // The flight controller caps the cutoff at 0.4 of the sample rate; the web tool does not
+    val cutoff = if (firmware) min(requested, z.rate * 0.4) else requested
     if (!(cutoff > 0)) return
     val ohm = tan(PI / (z.rate / cutoff)); val c = 1.0 + 2.0 * cos(PI / 4.0) * ohm + ohm * ohm
     val b0 = ohm * ohm / c
@@ -53,11 +55,14 @@ class NotchParams(private val p: Map<String, Double>, private val prefix: String
     val perSource get() = options and 2 != 0
 }
 
-private class Notch(attenuation: Double, val bandwidth: Double, val harmonic: Int, val spread: Double) {
+/** fixed: firmware behaviour, with Q set once from the configured values and not from the tracked frequency. */
+private class Notch(attenuation: Double, val bandwidth: Double, val harmonic: Int, val spread: Double, val fixed: Fixed? = null) {
     val depth = 10.0.pow(-attenuation / 40.0)
     fun apply(h: Response, z: ZGrid, center: Double, minFreq: Double) {
-        var f = center * harmonic
-        if (f <= 0.5 * bandwidth || f >= 0.5 * z.rate) return
+        val limit = 0.48 * z.rate
+        var f = if (fixed == null) center * harmonic else center.coerceIn(0.0, limit) * harmonic
+        if (fixed == null) { if (f <= 0.5 * bandwidth || f >= 0.5 * z.rate) return }
+        else if (f >= limit || f.isNaN()) return
         var a = depth
         if (f < minFreq) {
             val off = minFreq * 0.25
@@ -65,16 +70,29 @@ private class Notch(attenuation: Double, val bandwidth: Double, val harmonic: In
             a = 1.0 + (a - 1.0) * ((f - off) / (minFreq - off))
         }
         f = max(f, minFreq) * spread
-        val octaves = log2(f / (f - bandwidth / 2.0)) * 2.0
-        val q = sqrt(2.0.pow(octaves)) / (2.0.pow(octaves) - 1.0)
+        if (fixed != null && !(f > 0 && f < 0.5 * z.rate)) return
+        val q = if (fixed != null) fixed.q(z.rate) else notchQ(f, bandwidth)
+        if (!(q > 0)) return
         val omega = 2.0 * PI * f / z.rate; val alpha = sin(omega) / (2 * q)
         val b1 = -2.0 * cos(omega)
         h.apply(z, 1.0 + alpha * a * a, b1, 1.0 - alpha * a * a, 1.0 + alpha, b1, 1.0 - alpha)
     }
 }
 
+private fun notchQ(center: Double, bandwidth: Double): Double {
+    if (!(center > 0.5 * bandwidth)) return 0.0
+    val octaves = log2(center / (center - bandwidth / 2.0)) * 2.0
+    return sqrt(2.0.pow(octaves)) / (2.0.pow(octaves) - 1.0)
+}
+
+private class Fixed(val freq: Double, val bandwidth: Double, val composite: Int) {
+    fun center(rate: Double) = min(max(freq, bandwidth * 0.52), 0.48 * rate)
+    fun q(rate: Double) = notchQ(center(rate), bandwidth / composite)
+}
+
 /** One INS_HNTCx_ set: every enabled harmonic, as single, double, triple or quintuple notches. */
-class HarmonicNotch(val p: NotchParams, val version: Int, val target: Target?) {
+class HarmonicNotch(val p: NotchParams, val version: Int, val target: Target?, val firmware: Boolean = false,
+                    /** Filter sample rate, needed for the spread in firmware mode. */ rate: Double = 0.0) {
     val enabled = p.enable > 0 && target != null && target.hasData(p, version)
     val isStatic get() = target?.mode == 0
     val harmonics = (1..16).filter { p.harmonics and (1 shl (it - 1)) != 0 }
@@ -89,13 +107,14 @@ class HarmonicNotch(val p: NotchParams, val version: Int, val target: Target?) {
         p.options and 64 != 0 && version >= 4 -> 5
         else -> 1
     }
+    private val fixed = if (firmware) Fixed(p.freq, p.bandwidth, composite) else null
     private val notches: List<Notch> = harmonics.flatMap { h ->
-        if (composite == 1) listOf(Notch(p.attenuation, p.bandwidth * h, h, 1.0)) else {
-            val spread = p.bandwidth / (32.0 * p.freq); val bw = (p.bandwidth * h) / composite
+        if (composite == 1) listOf(Notch(p.attenuation, p.bandwidth * h, h, 1.0, fixed)) else {
+            val spread = p.bandwidth / (32.0 * (fixed?.center(rate) ?: p.freq)); val bw = (p.bandwidth * h) / composite
             val at = mutableListOf(1.0 - spread, 1.0 + spread)
             if (composite >= 3) at += 1.0
             if (composite == 5) { at += 1.0 - 2.0 * spread; at += 1.0 + 2.0 * spread }
-            at.map { Notch(p.attenuation, bw, h, it) }
+            at.map { Notch(p.attenuation, bw, h, it, fixed) }
         }
     }
     fun apply(h: Response, z: ZGrid, centers: DoubleArray) {

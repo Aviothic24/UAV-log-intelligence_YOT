@@ -35,7 +35,7 @@ only installs, launches and watches 30 s for a crash; it does not import a log.
 - `backend/app/ai.py` defaults to model `claude-sonnet-5-5` (not verified here); override with `CLAUDE_MODEL`.
 
 ## Filter review
-- Screens not yet built or run on Android, and no real raw or batch gyro log has been tested. See [FILTER_REVIEW.md](FILTER_REVIEW.md).
+- The latest screens are not yet verified on a phone, and no real raw or batch gyro log has been tested. See [FILTER_REVIEW.md](FILTER_REVIEW.md).
 - Contains GPL-3.0 code; see the NOTICE in the filter folder before distributing an APK.
 
 ## Project setup

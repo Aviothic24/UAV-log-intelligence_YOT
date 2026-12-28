@@ -58,3 +58,33 @@ def test_cancelled_extraction_leaves_no_cache(tmp_path):
         def cancelled(self): return True
     with pytest.raises(Cancelled): extract(str(f), str(tmp_path / "c"), Listener())
     assert not (tmp_path / "c" / "index.tsv").exists()
+
+def stages(kind):
+    return [(r[2], r[3], r[4], r[6]) for r in kind("data")]   # instance, gyro, post, known
+
+def test_stage_is_unknown_without_the_logging_option(tmp_path):
+    p = {k: v for k, v in synth.BASE.items()}
+    _, _, kind = index(tmp_path, synth.raw_log(p, 2, seconds=1, prepost=False))
+    assert [s[3] for s in stages(kind)] == ["0", "0"]
+
+def test_missing_gyro_ids_never_label_data_as_filtered(tmp_path):
+    p = {"INS_RAW_LOG_OPT": 9}
+    _, _, kind = index(tmp_path, synth.raw_log(p, 2, seconds=1, prepost=False))
+    assert stages(kind) == [("0", "0", "0", "0"), ("1", "1", "0", "0")]
+    assert any("INS_GYR_ID" in r[1] for r in kind("warn"))
+
+def test_complete_logs_have_a_known_stage(tmp_path):
+    _, _, kind = index(tmp_path, synth.raw_log({**synth.BASE, "INS_RAW_LOG_OPT": 9}, 2, seconds=1))
+    assert {s[3] for s in stages(kind)} == {"1"}
+
+def test_parameter_changes_are_recorded(tmp_path):
+    log = synth.header(["ATT"]) + synth.params({"INS_GYRO_FILTER": 40}) + synth.params({"INS_GYRO_FILTER": 80, "ATC_X": 1})
+    _, _, kind = index(tmp_path, log)
+    assert [r[1:4] for r in kind("change")] == [["INS_GYRO_FILTER", "40.0", "80.0"]]
+
+def test_invalid_gyro_samples_are_reported(tmp_path):
+    log = synth.raw_log({**synth.BASE, "INS_RAW_LOG_OPT": 1}, 2, seconds=1, gyros=1, prepost=False)
+    log += synth.rec("GYR", 101_500_000, 0, 101_500_000, float("nan"), 0.0, 0.0)
+    log += synth.rec("GYR", 101_500_500, 0, 101_500_500, 0.0, 0.0, 0.0)
+    _, _, kind = index(tmp_path, log)
+    assert any("invalid samples" in r[1] for r in kind("warn"))
