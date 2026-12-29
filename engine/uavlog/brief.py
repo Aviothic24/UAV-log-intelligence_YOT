@@ -12,14 +12,23 @@ PLAIN={"ATT-TRK":("Direction or tilt did not follow the command","For a short ti
  "MAG-":("Compass disturbance","The aircraft may misjudge which way it is facing.","Check the compass position and nearby wiring, then recalibrate."),
  "EKF-":("Position estimate was uncertain","The autopilot had trouble agreeing on position or heading.","Check the GPS and compass before the next flight."),
  "MOT-":("Motors working unevenly or at their limit","There may be little spare control power.","Check weight balance, propellers and motors."),
+ "DRIFT-":("Drifts when level","The aircraft slides even when it reports that it is level.","Hover in calm air facing two opposite ways before changing any setting."),
+ "OVR-":("Tilted or turned more than asked","The aircraft swung past the requested angle.","Check motors and balance, then tune with AutoTune."),
+ "RTRK-":("Slow to follow turn commands","The turning speed lagged behind the request.","Enable faster logging and tune with AutoTune."),
+ "MIX-":("Constant correction by the motors","The aircraft needs a steady push to stay level or on heading.","Check motor mounts, propellers and balance."),
+ "SET-MISSION":("Old mission stored far away","Auto mode would fly toward a distant point.","Clear the mission before flying."),
+ "SET-BATTFS":("Battery failsafe is off","A low battery will only warn.","Set the battery failsafe actions."),
+ "SET-RCTRIM":("Radio calibration has little margin","A small stick offset could move the aircraft.","Repeat radio calibration."),
+ "SET-HGTSRC":("Height comes from GPS","Height may be less steady.","Use the barometer unless GPS height is intended."),
  "OSC-":("Shaking or wobble in control","The aircraft corrected back and forth quickly.","Check for loose parts and vibration before changing any tuning."),
  "ALT-":("Height did not follow the command","The aircraft was higher or lower than requested.","Check the battery and height sensor, then repeat a hover."),
  "ERR-5":("Radio signal failsafe recorded","The autopilot reported losing the pilot's radio control.","Range-check the radio and check the receiver and antenna."),
  "ERR-2":("Radio messages arrived late","The autopilot waited too long for the radio receiver.","Check the receiver wiring and antenna."),
  "PWR-":("Autopilot power supply","The autopilot's own power was not steady.","Check the power module and its connectors."),
  "PM-":("Autopilot processor warning","The autopilot was slow or recorded an internal fault.","Review this with an engineer before flying again.")}
-SYSTEMS=[("Vibration",("IMU-",),"imu.vibration_clipping"),("Battery",("BAT-",),"battery.power"),("GPS",("GPS-",),"gps.quality"),("Compass",("MAG-",),"compass.field"),
- ("Motors",("MOT-",),"motor.outputs"),("Flight control",("ATT-","OSC-","ALT-"),"attitude.tracking"),("Position estimate",("EKF-",),"ekf.health"),("Radio",("ERR-2","ERR-5","ERR-8"),"rc.link"),("Autopilot power",("PWR-",),"power.board")]
+SYSTEMS=[("Vibration",("IMU-",),"imu.vibration_clipping"),("Battery",("BAT-","SET-BATTFS"),"battery.power"),("GPS",("GPS-",),"gps.quality"),("Compass",("MAG-",),"compass.field"),
+ ("Motors",("MOT-","MIX-"),"motor.outputs"),("Flight control",("ATT-","OSC-","ALT-","OVR-","RTRK-","DRIFT-"),"attitude.tracking"),("Position estimate",("EKF-",),"ekf.health"),("Radio",("ERR-2","ERR-5","ERR-8"),"rc.link"),("Autopilot power",("PWR-",),"power.board"),
+ ("Set-up",("SET-",),"setup.safety")]
 def clock(s): s=max(s,0); return f"{int(s//60):02d}:{int(s%60):02d}"
 def dur(s): return "Not available" if s is None else f"{int(s//60)} min {int(s%60)} s"
 def num(v): return f"{v:.2f}".rstrip("0").rstrip(".")
@@ -95,13 +104,18 @@ def make(bundle,generated,writer=Pdf,map_key=None,fetch=None):
     def params(f):
         p=related(f["rule_id"],r["parameters"]["values"])
         return f"\nRelated parameters to review (current values): {p}. Change only after the cause is confirmed." if p else ""
+    shown=set()
+    def advice(f):
+        new=[a for a in f.get("parameter_advice",[]) if (a["name"],str(a["suggested"])) not in shown]
+        shown.update((a["name"],str(a["suggested"])) for a in new)
+        return "".join(f"\nParameter {a['name']}: now {'not recorded' if a['current'] is None else format(a['current'],'.6g')}, suggested {a['suggested']}. {a['precondition'] or a['basis']}." for a in new)
     groups={}
     for f in fs: groups.setdefault((f["title"],f["phase"]=="disarmed"),[]).append(f)
     for (title,after),g in sorted(groups.items(),key=lambda x:x[0][1]):
         f=g[0]; key=next((k for k in PLAIN if f["rule_id"].startswith(k)),None)
         name,mean,todo=PLAIN.get(key,(title,f["explanation"],f["recommended_action"]))
         P.text(f"{name}  -  {'After motors stopped' if after else f['severity'].title()+' priority'}",10,True,GREY if after else (.75,.35,0))
-        P.text(f"{mean}\nWhen: {', '.join(clock(rel(x['start_us'])) for x in g)}. Reading: {f['messages'][0]}.{f['fields'][0]} = {f['measured']['value']} {f['measured']['unit']}.\nWhat to do: {todo}{params(f)}\nGuide: {DOCS.get(f['category'],DOCS['other'])}",8.5,gap=2)
+        P.text(f"{mean}\nWhen: {', '.join(clock(rel(x['start_us'])) for x in g)}. Reading: {f['messages'][0]}.{f['fields'][0]} = {f['measured']['value']} {f['measured']['unit']}.\nWhat to do: {todo}{params(f)}{advice(f)}\nGuide: {DOCS.get(f['category'],DOCS['other'])}",8.5,gap=2)
     if not fs: P.text("No items to list.")
     else: P.link(f"Parameter meanings: {PAGE}",PAGE)
     P.pages.append([]); P.y=P.H-P.TOP

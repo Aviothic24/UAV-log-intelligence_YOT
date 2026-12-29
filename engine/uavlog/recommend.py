@@ -50,4 +50,15 @@ def recommend(r):
               "hardware_inspection_may_be_required":fam in("vibration","motor","battery","gps","ekf","radio_link","crash","oscillation"),
               "risks":"Changing parameters alters flight behaviour; any change needs qualified engineer review and controlled testing",
               "note":"No value is proposed: none can be justified or validated from this log."})
-    return recs,obsv
+    done={}
+    for f in fs:
+        for a in f.get("parameter_advice",[]):
+            key=(a["name"],str(a["suggested"]))
+            if key in done: done[key]["addresses"].append(f["id"]); continue
+            done[key]={"id":f"PAR-{len(done)+1}","addresses":[f["id"]],"category":"software",
+              "title":f'{a["name"]}: now {"not recorded" if a["current"] is None else format(a["current"],".6g")}, suggested {a["suggested"]}',
+              "reason":a["basis"]+(f'. First: {a["precondition"]}' if a["precondition"] else ""),"evidence":[ev(f)],"expected_result":f["validation_procedure"],
+              "risk_or_limitation":"Parameter changes alter flight behaviour; engineer review and a controlled test are required",
+              "verification":f'{a["location"]}. {f["validation_procedure"]}',"specialist_inspection":False,"status":"recommendation_requires_human_review"}
+    for x in done.values(): x["addresses"]=sorted(x["addresses"])
+    return recs+list(done.values()),obsv

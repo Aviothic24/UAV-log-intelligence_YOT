@@ -369,13 +369,14 @@ class Oscillation(Module):
                   "Fly a gentle hover and confirm the rate error stays small without repeated sign changes.",
                   f"The {a.lower()} rate error changed sign repeatedly. This describes the observed behaviour only; the cause is not established.",heur=True,pt=e["pt"],ev=[]))
 class AltTrack(Module):
-    ID="control.altitude";CAT="drift";VEH={"ArduCopter"};MSGS={"CTUN"};NEED={"CTUN"}
-    def __init__(s,c): super().__init__(c); s.w=Watch(2.0,1e6,3e6); s.mx=0
+    ID="control.altitude";CAT="drift";VEH={"ArduCopter"};MSGS={"CTUN","MODE"};NEED={"CTUN"}
+    def __init__(s,c): super().__init__(c); s.w=Watch(2.0,1e6,3e6); s.mx=0; s.manual=False
     def on(s,n,r,t):
-        if s.ctx.armed is False or s.ctx.airborne is False or r.get("DAlt") is None or r.get("Alt") is None: return
+        if n=="MODE": s.manual=r.get("ModeNum",r.get("Mode")) in (0,1); return   # STABILIZE, ACRO: pilot sets throttle
+        if s.manual or s.ctx.armed is False or s.ctx.airborne is False or r.get("DAlt") is None or r.get("Alt") is None: return
         e=abs(r["DAlt"]-r["Alt"]); s.mx=max(s.mx,e); s.w.add(t,e)
     def fin(s):
-        s.meas={"max_altitude_error_m":s.mx}; s.lim.append("evaluated only while the land detector reported airborne, when those events are logged: ground tip-over before lift-off is not covered"); s.lim.append("position, attitude and estimator-based drift analysis are not implemented; altitude error does not separate commanded movement from drift")
+        s.meas={"max_altitude_error_m":s.mx}; s.lim.append("not evaluated in STABILIZE or ACRO, where height is not commanded"); s.lim.append("evaluated only while the land detector reported airborne, when those events are logged: ground tip-over before lift-off is not covered"); s.lim.append("position, attitude and estimator-based drift analysis are not implemented; altitude error does not separate commanded movement from drift")
         for e in s.w.top(5):
             s.out.append(s.F("ALT-TRK","Sustained altitude tracking error","medium",e["t0"],e["t1"],round(e["pv"],2),"m","|desired - actual altitude| > 2 m for >= 3 s",
               "Project heuristic, not an ArduPilot threshold","CTUN","DAlt/Alt",e["n"],["Insufficient thrust or battery sag","Barometer or vibration problems","Poor altitude-control tuning"],
@@ -428,11 +429,13 @@ class Innovations(Module):
         s.lim.append("innovations are reported as statistics only: no documented fault threshold is applied (test ratios are judged by ekf.health)")
 
 MODS=[Imu,Ekf,Gps,Compass,Motor,Battery,Attitude,Oscillation,AltTrack,Rc,Events,Power,Performance,Innovations]
-GRAPHS=[("IMU-",["Vibration"]),("EKF-",["EKF test ratios"]),("GPS-",["GPS satellites","GPS HDop"]),("BAT-",["Battery voltage","Current"]),("MOT-",["Motor / servo outputs"]),
+GRAPHS=[("DRIFT-",["Roll","Pitch","GPS speed"]),("OVR-Roll",["Roll"]),("OVR-Pitch",["Pitch"]),("OVR-Yaw",["Yaw"]),
+ ("RTRK-Roll",["Roll rate"]),("RTRK-Pitch",["Pitch rate"]),("RTRK-Yaw",["Yaw rate"]),("MIX-",["Motor / servo outputs"]),("IMU-",["Vibration"]),("EKF-",["EKF test ratios"]),("GPS-",["GPS satellites","GPS HDop"]),("BAT-",["Battery voltage","Current"]),("MOT-",["Motor / servo outputs"]),
  ("ATT-TRK-Roll",["Roll"]),("ATT-TRK-Pitch",["Pitch"]),("ATT-TRK-Yaw",["Yaw"]),("OSC-Roll",["Roll rate","Rate tracking error"]),("OSC-Pitch",["Pitch rate","Rate tracking error"]),
  ("OSC-Yaw",["Yaw rate","Rate tracking error"]),("ALT-TRK",["Altitude"]),("MAG-",["Compass field"]),("PWR-",["Board voltage"]),("PM-",["CPU load"])]
 def build(ctx):
-    mods=[M(ctx) for M in MODS]; route={}
+    from .deepdiag import DEEP
+    mods=[M(ctx) for M in MODS+DEEP]; route={}
     for m in mods:
         for k in m.MSGS: route.setdefault(k,[]).append(m)
     return mods,route

@@ -30,3 +30,5 @@ Owner drone photo removed; original vector start-up (flying drone, falling drone
 New Home screen and flight navigation, HUD replay on Overview, interactive 3D drone scene, 9 s start-up with progress bar (no longer skippable), new page sketches.
 ## Migration to the new repository (2026-12-27)
 Removed unreachable UI code and generated sample reports. Restored finding end time, rule version and arm/disarm count.
+## Flight-behaviour diagnostics (2026-12-29)
+Drift, attitude excursion, rate tracking, steady motor demand and set-up checks with parameter advice. Fixed false altitude finding in STABILIZE/ACRO.
