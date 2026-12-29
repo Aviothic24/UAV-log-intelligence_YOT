@@ -25,8 +25,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 import org.json.JSONObject
 
-val Crit = Color(0xFFEF4444); val Warn = Color(0xFFF59E0B); val Okc = Color(0xFF22C55E)
-fun sevColor(s: String) = when (s) { "critical" -> Crit; "high" -> Color(0xFFF97316); "medium" -> Warn; "low" -> Blue; else -> Muted }
+val Crit = Color(0xFFB30012); val Warn = Color(0xFF8A5300); val Okc = Color(0xFF00703A)
+fun sevColor(s: String) = when (s) { "critical" -> Crit; "high" -> Color(0xFFB84300); "medium" -> Warn; "low" -> Blue; else -> Muted }
 fun statusColor(s: String) = when (s) { "good", "evaluated" -> Okc; "degraded" -> Warn; "invalid" -> Crit; else -> Muted }
 
 @Composable fun Chip(text: String, color: Color) {
@@ -42,7 +42,7 @@ fun statusColor(s: String) = when (s) { "good", "evaluated" -> Okc; "degraded" -
     HorizontalDivider()
     Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
       Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-      Text(if (open) "−" else "+", color = Orange, style = MaterialTheme.typography.titleLarge)
+      Text(if (open) "−" else "+", color = Brand, style = MaterialTheme.typography.titleLarge)
     }
     if (open) { content(); Spacer(Modifier.height(12.dp)) }
   }
@@ -57,21 +57,10 @@ fun statusColor(s: String) = when (s) { "good", "evaluated" -> Okc; "degraded" -
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("Vehicle" to if (fw.isNull("vehicle")) "Unknown" else fw.getString("vehicle"),
           "Firmware" to if (fw.isNull("version")) "Unknown" else fw.getString("version"),
-          "Log span" to if (r.isNull("duration_s")) "Unavailable" else dur(r.getDouble("duration_s"))).forEach { (label, value) ->
+          "Log span" to if (r.isNull("duration_s")) "Unavailable" else "%.1f s".format(r.getDouble("duration_s"))).forEach { (label, value) ->
           Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Panel)) { Column(Modifier.padding(10.dp)) {
             Text(label, color = Muted, style = MaterialTheme.typography.labelSmall); Text(value, style = MaterialTheme.typography.titleMedium, maxLines = 1) } } } }
-      val f = j.optJSONObject("flight")
-      fun v(k: String, fmt: String) = if (f == null || f.isNull(k)) "Not logged" else fmt.format(f.getDouble(k))
-      for ((l, value) in listOf("Battery at arm" to v("armed_v", "%.2f V"), "Battery at disarm" to v("disarmed_v", "%.2f V"), "Maximum current" to v("max_a", "%.1f A"),
-          "Maximum throttle" to v("max_thr_pct", "%.0f %%"), "Armed flight time" to (if (f == null || f.isNull("duration_s")) "Not logged" else dur(f.getDouble("duration_s")))))
-        Row(Modifier.fillMaxWidth()) { Text(l, Modifier.weight(1f), color = Muted); Text(value) }
-      if (f == null) Text("Re-import this log to compute the flight summary.", color = Cyan)
       Chip("DATA " + q.getString("status").uppercase(), statusColor(q.getString("status"))) } }
-    item { Section("Flight summary", true) {
-      val fl = r.optJSONObject("flight_summary")
-      listOf("Flight time" to ("airborne_s" to "s"), "Ground distance" to ("distance_m" to "m"), "Maximum speed" to ("max_ground_speed_m_s" to "m/s"),
-        "Maximum altitude (CTUN)" to ("max_altitude_m" to "m"), "Maximum climb" to ("max_climb_m_s" to "m/s"), "Maximum descent" to ("max_descent_m_s" to "m/s")).forEach { (n, k) ->
-        Text("$n: " + if (fl == null || fl.isNull(k.first)) "Not available" else "%.1f %s".format(fl.getDouble(k.first), k.second)) } } }
     item { Section("Data quality and warnings", true) {
       Text("Records: ${q.getInt("records")}   Skipped bytes: ${q.getInt("skipped_bytes")}   Truncated: ${q.getBoolean("truncated")}")
       Text("Arm/disarm events: ${r.getJSONArray("events").length().let { if (it == 0) "None recorded" else "$it" }}")
@@ -108,7 +97,7 @@ fun statusColor(s: String) = when (s) { "good", "evaluated" -> Okc; "degraded" -
       Text(f.getString("title"), style = MaterialTheme.typography.titleLarge)
       Text(if (f.getString("rule_id").startsWith("ERR-")) "RECORDED BY FIRMWARE" else "MEASURED FACT", color = Cyan, style = MaterialTheme.typography.labelMedium)
       Text("${m.get("value")} ${m.getString("unit")}", style = MaterialTheme.typography.headlineSmall)
-      Text("Confidence ${conf.getString("level")}   Phase ${f.getString("phase")}   Start %.2f s   End %s   Duration %s".format(st, en?.let { "%.2f s".format(it) } ?: "not recorded", en?.let { dur(it - st) } ?: "unavailable"), color = Muted)
+      Text("Confidence ${conf.getString("level")}   Phase ${f.getString("phase")}   Start %.2f s   End %s   Duration %s".format(st, en?.let { "%.2f s".format(it) } ?: "not recorded", en?.let { "%.2f s".format(it - st) } ?: "unavailable"), color = Muted)
       Button({ s.focus = groups; s.selected = null; s.from = maxOf(0f, (st - 10).toFloat()); s.to = minOf(s.end, ((en ?: st) + 10).toFloat()); s.cursor = st.toFloat(); s.detail = null; s.tab = 6 }, enabled = groups.isNotEmpty()) { Text("View Evidence Graph") }
       if (groups.isEmpty()) Text("No graph is linked to this finding.", color = Muted) }
     item { Section("Detection criterion and source", true) {

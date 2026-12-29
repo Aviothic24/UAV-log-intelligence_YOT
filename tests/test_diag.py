@@ -39,7 +39,7 @@ def run(**k):
     r=analyze(gen(**k)); jsonschema.validate(r,SCHEMA); return r
 def test_normal_has_no_findings():
     r=run(); assert [f for m in r["diagnostics"] for f in m["findings"]]==[]
-    assert all(m["status"]=="evaluated" for m in r["diagnostics"] if m["module"] not in ("control.oscillation","control.altitude","drift.level_offset","motor.steady_demand","power.board","system.performance","ekf.innovations"))
+    assert all(m["status"]=="evaluated" for m in r["diagnostics"] if m["module"] not in ("control.oscillation","control.altitude"))
 def test_vibration_levels_and_prearm_ignored():
     f=F(run(vib=lambda t:(45,8,8) if 20<t<30 else (8,8,8)),"IMU-VIB"); assert len(f)==1 and f[0]["severity"]=="medium" and f[0]["source_verified"]
     assert F(run(vib=lambda t:(70,8,8) if 20<t<30 else (8,8,8)),"IMU-VIB")[0]["severity"]=="high"

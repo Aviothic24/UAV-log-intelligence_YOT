@@ -15,15 +15,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
 
-val Night: Color get() = Color(if (dark) 0xFF141926 else 0xFFF6F7FA); val Orange = Color(0xFFFF6B2C)
-val Sky: Brush get() = Brush.verticalGradient(listOf(Color(if (dark) 0xFF2B3550 else 0xFFC7D6F2), Night))
+val Night = Color(0xFFF5F7FC); val Brand = Color(0xFF302080); val Ink = Color(0xFF0E1430)
+val Sky = Brush.verticalGradient(listOf(Color(0xFFCFE6F8), Night))
 private val Head = FontFamily(android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD))
 
 @Composable fun Skin(content: @Composable () -> Unit) {
-  dark = androidx.compose.foundation.isSystemInDarkTheme()
   val b = Typography()
   MaterialTheme(
-    colorScheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(primary = Orange, onPrimary = Night, secondary = Blue, background = Night, surface = Night, onSurface = Ink, onBackground = Ink, surfaceVariant = Panel, outline = Color(0xFF4A5366)),
+    colorScheme = lightColorScheme(primary = Brand, onPrimary = Color.White, secondary = Blue, background = Night, surface = Night, onSurface = Ink, onBackground = Ink, surfaceVariant = Panel, outline = Color(0xFF5B6480)),
     shapes = Shapes(small = RoundedCornerShape(2.dp), medium = RoundedCornerShape(4.dp), large = RoundedCornerShape(8.dp)),
     typography = b.copy(headlineMedium = b.headlineMedium.copy(fontFamily = Head, fontSize = 38.sp, lineHeight = 40.sp),
       headlineSmall = b.headlineSmall.copy(fontFamily = Head), titleLarge = b.titleLarge.copy(fontFamily = Head),
@@ -36,10 +35,9 @@ private val Head = FontFamily(android.graphics.Typeface.create("sans-serif-conde
   val stage: @Composable (Modifier) -> Unit = { m ->
     Box(m.background(Sky, RoundedCornerShape(8.dp))) {
       Hangar(Modifier.fillMaxSize())
-      Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Image(painterResource(R.drawable.logo), "Logo", Modifier.height(40.dp))
-        Spacer(Modifier.width(10.dp))
-        Column { Text("UAV Log Intelligence", style = MaterialTheme.typography.titleLarge); Text("Rohit Kumar Rathore", color = Muted) } }
+      Column(Modifier.padding(16.dp)) {
+        Text("UAV Log\nIntelligence", style = MaterialTheme.typography.headlineMedium)
+        Text("Rohit Kumar Rathore", color = Muted) }
       Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(12.dp)) {
         s.progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
         if (s.status.isNotEmpty()) Text(s.status)
@@ -50,6 +48,7 @@ private val Head = FontFamily(android.graphics.Typeface.create("sans-serif-conde
   val ledger: @Composable (Modifier) -> Unit = { m ->
     LazyColumn(m) {
       item { Row(verticalAlignment = Alignment.CenterVertically) {
+        Image(painterResource(R.drawable.logo), "Office logo", Modifier.height(36.dp))
         Spacer(Modifier.weight(1f)); TextButton({ s.screen = "settings" }) { Text("Settings") } }
         Text("Recent flights", style = MaterialTheme.typography.titleMedium)
         Text("${s.flights.size} stored on this device. Nothing is uploaded.", color = Muted)
@@ -64,7 +63,7 @@ private val Head = FontFamily(android.graphics.Typeface.create("sans-serif-conde
       item { val latest = s.flights.firstOrNull()
         Text("Open the latest flight", Modifier.padding(top = 16.dp), color = Muted)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          listOf("Graphs" to 6, "Engineering analysis" to 2, "Findings" to 3, "Reports" to 10).forEach { (n, t) ->
+          listOf("Graphs" to 6, "Engineering analysis" to 2, "Findings" to 3, "Reports" to 9).forEach { (n, t) ->
             OutlinedButton({ latest?.let { s.show(it, t) } }, enabled = latest != null) { Text(n) } } } }
     }
   }
@@ -78,11 +77,11 @@ private val Head = FontFamily(android.graphics.Typeface.create("sans-serif-conde
 
 /** Flight navigation: side rail on wide screens, scrolling tabs on phones. */
 @Composable fun FlightShell(tab: Int, pick: (Int) -> Unit, content: @Composable BoxScope.() -> Unit) {
-  val names = listOf("Overview", "Summary", "Analysis", "Findings", "Root cause", "Actions", "Graphs", "Timeline", "Data", "Filter review", "Reports")
+  val names = listOf("Overview", "Summary", "Analysis", "Findings", "Root cause", "Actions", "Graphs", "Timeline", "Data", "Reports")
   BoxWithConstraints(Modifier.fillMaxSize()) {
     if (maxWidth > 700.dp) Row {
       Column(Modifier.width(160.dp).verticalScroll(rememberScrollState())) { names.forEachIndexed { i, n ->
-        Text(n, Modifier.fillMaxWidth().background(if (i == tab) Orange else Color.Transparent, RoundedCornerShape(2.dp)).clickable { pick(i) }.padding(12.dp),
+        Text(n, Modifier.fillMaxWidth().background(if (i == tab) Brand else Color.Transparent, RoundedCornerShape(2.dp)).clickable { pick(i) }.padding(12.dp),
           color = if (i == tab) Night else Muted, style = MaterialTheme.typography.titleMedium) } }
       Box(Modifier.weight(1f).padding(start = 20.dp).clipToBounds()) { content() } }
     else Column {

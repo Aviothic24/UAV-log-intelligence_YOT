@@ -1,5 +1,4 @@
 package com.yottec.uavlog
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -27,22 +26,15 @@ import kotlin.math.*
   var time by remember(j) { mutableFloatStateOf(0f) }
   val span = feeds.maxOf { it?.t?.lastOrNull() ?: 0f }
   LaunchedEffect(j) { var last = withFrameNanos { it }; while (span > 0f) withFrameNanos { time = (time + (it - last)/1e9f) % span; last = it } }
-  val ctx = androidx.compose.ui.platform.LocalContext.current
-  var gx by remember { mutableFloatStateOf(0f) }; var gy by remember { mutableFloatStateOf(0f) }
-  DisposableEffect(Unit) {
-    val sm = ctx.getSystemService(android.content.Context.SENSOR_SERVICE) as android.hardware.SensorManager
-    val l = object : android.hardware.SensorEventListener {
-      override fun onSensorChanged(e: android.hardware.SensorEvent) { gx += (e.values[0] - gx)*.15f; gy += (e.values[1] - gy)*.15f }
-      override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
-    }
-    sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)?.let { sm.registerListener(l, it, android.hardware.SensorManager.SENSOR_DELAY_UI) }
-    onDispose { sm.unregisterListener(l) }
-  }
+  var live by remember { mutableStateOf(false) }
+  val phone = rememberPhoneAttitude(live)
+  LockPortrait()
+  androidx.compose.material3.FilterChip(live, { live = !live }, { androidx.compose.material3.Text(if (live) "Attitude: PHONE (not log data)" else "Attitude: LOG REPLAY") })
   val ink = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
-  Canvas(Modifier.fillMaxWidth().aspectRatio(924f/690f).graphicsLayer {
-    rotationZ = (gx*1.5f).coerceIn(-12f, 12f); rotationY = (-gx*2f).coerceIn(-14f, 14f); rotationX = ((gy - 6f)*1.5f).coerceIn(-12f, 12f) }) {
+  Canvas(Modifier.widthIn(max = 500.dp).fillMaxWidth(.92f).aspectRatio(924f/690f)) {
     val now = feeds.map { s -> if (s == null || s.v.isEmpty()) null else s.v[nearestIdx(s.t, time).coerceIn(0, s.v.size - 1)] }
-    val roll = now[0] ?: 0f; val pitch = now[1] ?: 0f; val yaw = now[2] ?: 0f
+    val device = if (live) phone.value else null
+    val roll = device?.get(0) ?: now[0] ?: 0f; val pitch = device?.get(1) ?: now[1] ?: 0f; val yaw = device?.get(2) ?: now[2] ?: 0f
     val pale = Color(0xFFE4E4E4); val mid = Offset(462f, 377f)
     fun write(s: String, x: Float, y: Float, sz: Float = 30f, c: Int = -1, align: android.graphics.Paint.Align = android.graphics.Paint.Align.CENTER) {
       ink.textSize = sz; ink.textAlign = align
@@ -86,6 +78,7 @@ import kotlin.math.*
         line(x, 165f, x, 165f - ((now[n] ?: 0f)/60f).coerceIn(.03f, 1f)*70f, if ((now[n] ?: 0f) > 30f) Color.Red else Color(0xFF127A12), 8f) }
       write("%02d:%02d".format(time.toInt()/60, time.toInt() % 60), 860f, 184f)
       past("events", time)?.let { write(it.getString("type").uppercase(), 462f, 297f, 40f, red) }
+      if (live) write(if (device == null) "NO PHONE SENSOR DATA" else "PHONE ATTITUDE", 462f, 520f, 30f, red)
       write("AS --", 4f, 582f, align = left); write("GS " + (now[4]?.let { "%.1fm/s".format(it) } ?: "--"), 4f, 612f, align = left)
       write(past("modes", time)?.let { if (it.isNull("name")) "Mode " + it.optString("number") else it.getString("name") } ?: "Unknown", 920f, 582f, c = red, align = android.graphics.Paint.Align.RIGHT)
       write("Bat1 " + (now[5]?.let { "%.2fv".format(it) } ?: "--") + " " + (now[6]?.let { "%.1f A".format(it) } ?: ""), 24f, 708f, 28f, if (now[5] == null) red else -1, left)

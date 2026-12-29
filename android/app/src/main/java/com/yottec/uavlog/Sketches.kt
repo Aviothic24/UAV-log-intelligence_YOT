@@ -9,7 +9,7 @@ import androidx.compose.ui.graphics.drawscope.*
 import kotlin.math.*
 
 private fun DrawScope.sketch(kind: Int, c: Offset, r: Float) {
-  val ink = Color(0xFF7FB4E0).copy(alpha = .2f); val pen = Stroke(2.5f, cap = StrokeCap.Round)
+  val ink = Color(0xFF302080).copy(alpha = .07f); val pen = Stroke(2.5f, cap = StrokeCap.Round)
   fun p(x: Float, y: Float) = c + Offset(x*r, y*r)
   fun line(a: Float, b: Float, x: Float, y: Float) = drawLine(ink, p(a, b), p(x, y), 2.5f, StrokeCap.Round)
   fun ring(x: Float, y: Float, q: Float) = drawCircle(ink, q*r, p(x, y), style = pen)
