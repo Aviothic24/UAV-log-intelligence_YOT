@@ -3,10 +3,14 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -16,6 +20,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import org.json.JSONArray
@@ -23,6 +28,17 @@ import kotlin.math.abs
 
 /** One plotted signal: timestamps (s on the app axis) and recorded values. Never interpolated. */
 class Ser(val name: String, val t: FloatArray, val v: FloatArray)
+
+/** Series switched off by the user, per flight and graph. Kept while the app process lives. */
+private val hiddenSeries = mutableStateMapOf<String, Boolean>()
+
+/** Minimum and maximum of the samples inside [from,to], or null when there are none. */
+fun rangeIn(sr: Ser, from: Float, to: Float): Pair<Float, Float>? {
+  var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
+  var i = lowerBound(sr.t, from)
+  while (i < sr.t.size && sr.t[i] <= to) { val y = sr.v[i]; if (y < lo) lo = y; if (y > hi) hi = y; i++ }
+  return if (lo > hi) null else lo to hi
+}
 
 fun lowerBound(t: FloatArray, x: Float): Int {
   var lo = 0; var hi = t.size
@@ -74,16 +90,17 @@ fun buildPath(sr: Ser, from: Float, to: Float, lo: Float, hi: Float, w: Float, h
   val fw = s.fullWin; val full = s.fullData[title]
   val useFull = full != null && fw != null && full.isNotEmpty() && s.from >= fw.first - 0.01f && s.to <= fw.second + 0.01f
   val series = remember(a, useFull, fw, full) { if (useFull && full != null) full.map { Ser(it.first, it.second, it.third) } else thin }
-  val ext = remember(series, s.from, s.to) {
-    var lo = Float.MAX_VALUE; var hi = -Float.MAX_VALUE
-    for (sr in series) { var i = lowerBound(sr.t, s.from); while (i < sr.t.size && sr.t[i] <= s.to) { val y = sr.v[i]; if (y < lo) lo = y; if (y > hi) hi = y; i++ } }
-    if (lo > hi) { lo = 0f; hi = 1f }
-    if (hi - lo < 0.001f) hi = lo + 0.001f
-    lo to hi
-  }
-  val lo = ext.first; val hi = ext.second
+  val keys = series.map { "${s.openDir?.name}/$title/${it.name}" }
+  val shown = series.indices.filter { hiddenSeries[keys[it]] != true }
+  val ranges = remember(series, s.from, s.to) { series.map { rangeIn(it, s.from, s.to) } }
+  // Vertical scale follows only the visible series.
+  val visible = shown.mapNotNull { ranges[it] }
+  val lo = visible.minOfOrNull { it.first } ?: 0f
+  val top = visible.maxOfOrNull { it.second } ?: 1f
+  val hi = if (top - lo < 0.001f) lo + 0.001f else top
   val unit = units.values.firstOrNull { it != null } ?: "unit not recorded in log"
-  Text("$title [$unit]  [%.2f … %.2f]".format(lo, hi) + (if (useFull) "  FULL-RATE" else ""), Modifier.padding(top = 12.dp), color = Cyan, style = MaterialTheme.typography.labelLarge)
+  val span = if (visible.isEmpty()) "no visible data" else "%.2f … %.2f".format(lo, hi)
+  Text("$title [$unit]  [$span]" + (if (useFull) "  FULL-RATE" else ""), Modifier.padding(top = 12.dp), color = Cyan, style = MaterialTheme.typography.labelLarge)
   var boxW by remember { mutableStateOf(1f) }
   var tipW by remember { mutableStateOf(0f) }
   val density = LocalDensity.current
@@ -102,16 +119,17 @@ fun buildPath(sr: Ser, from: Float, to: Float, lo: Float, hi: Float, w: Float, h
       }
       .drawWithCache {
         val w = size.width; val h = size.height
-        val paths = series.map { buildPath(it, s.from, s.to, lo, hi, w, h) }
+        val paths = shown.map { it to buildPath(series[it], s.from, s.to, lo, hi, w, h) }
         onDrawBehind {
           drawRect(Color(0x33223355))
           for (k in 1..3) drawLine(Color(0x22FFFFFF), Offset(0f, h * k / 4f), Offset(w, h * k / 4f), 1f)
-          paths.forEachIndexed { i, p -> drawPath(p, palette[i % palette.size], style = Stroke(1.6.dp.toPx())) }
+          paths.forEach { (i, p) -> drawPath(p, palette[i % palette.size], style = Stroke(1.6.dp.toPx())) }
           val c = s.cursor
           if (c != null && c >= s.from && c <= s.to) {
             val cx = (c - s.from) / (s.to - s.from) * w
             drawLine(Color.White, Offset(cx, 0f), Offset(cx, h), 1.5.dp.toPx())
-            series.forEachIndexed { i, sr ->
+            shown.forEach { i ->
+              val sr = series[i]
               val k = nearestIdx(sr.t, c)
               if (k >= 0 && sr.t[k] >= s.from && sr.t[k] <= s.to) {
                 val px = (sr.t[k] - s.from) / (s.to - s.from) * w; val py = h * (1f - (sr.v[k] - lo) / (hi - lo))
@@ -130,7 +148,8 @@ fun buildPath(sr: Ser, from: Float, to: Float, lo: Float, hi: Float, w: Float, h
         .onSizeChanged { tipW = it.width.toFloat() }
         .background(Color(0xEE0B1220), RoundedCornerShape(8.dp)).padding(8.dp)) {
         Text("t = %.3f s".format(c), color = Cyan, style = MaterialTheme.typography.labelSmall)
-        series.forEachIndexed { i, sr ->
+        shown.forEach { i ->
+          val sr = series[i]
           val k = nearestIdx(sr.t, c)
           if (k < 0) Text("${sr.name}: no data", color = Muted, style = MaterialTheme.typography.labelSmall)
           else {
@@ -141,5 +160,17 @@ fun buildPath(sr: Ser, from: Float, to: Float, lo: Float, hi: Float, w: Float, h
       }
     }
   }
-  series.forEachIndexed { i, sr -> Text(sr.name, color = palette[i % palette.size], style = MaterialTheme.typography.labelSmall) }
+  // Legend: one checkbox per series, with its own minimum and maximum in the visible time window.
+  series.forEachIndexed { i, sr ->
+    val on = i in shown
+    val color = palette[i % palette.size]
+    Row(Modifier.fillMaxWidth().toggleable(value = on, role = Role.Checkbox, onValueChange = { hiddenSeries[keys[i]] = !it }).padding(vertical = 6.dp),
+      verticalAlignment = Alignment.CenterVertically) {
+      Checkbox(checked = on, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = color, uncheckedColor = color, checkmarkColor = Night))
+      Spacer(Modifier.width(8.dp))
+      Text(sr.name, Modifier.weight(1f), color = color, style = MaterialTheme.typography.labelMedium)
+      Text(ranges[i]?.let { "min %.2f   max %.2f".format(it.first, it.second) } ?: "no data in window",
+        color = if (on) color else Muted, style = MaterialTheme.typography.labelMedium)
+    }
+  }
 }
