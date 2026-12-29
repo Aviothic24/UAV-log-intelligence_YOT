@@ -49,10 +49,15 @@ def build(path,listener=None):
         if not origin: origin.extend((row["Lat"],row["Lng"]))
         k=111195.0
         return [round((row["Lng"]-origin[1])*k*math.cos(math.radians(origin[0])),2),round((row["Lat"]-origin[0])*k,2)]
+    bat=[]; amps=[]; thr=[]
     def sink(name,row):
         t=row.get("TimeUS")
         if t is None: return
         if name=="MSG": texts.append((t,row.get("Message","")))
+        if name in("BAT","CURR") and not inst_of(name,row):
+            if row.get("Volt") is not None: bat.append((t,row["Volt"]))
+            if row.get("Curr") is not None: amps.append(row["Curr"])
+        if name=="CTUN" and row.get("ThO") is not None: thr.append(row["ThO"])
         i=inst_of(name,row); sfx=f" #{i}" if i else ""
         if name=="GPS" and not i and (row.get("Status") or 0)>=3 and row.get("Lat") is not None: track.append([t/1e6]+xy(row))
         if name=="CMD" and row.get("CNum") is not None:
@@ -93,7 +98,19 @@ def build(path,listener=None):
         msgs=sorted({m for m,_ in GROUPS[g]}|({COMPUTED[g][0]} if g in COMPUTED else set()))
         miss[g]=(f"message {'/'.join(msgs)} not present in this log" if all(m not in r["messages"] for m in msgs)
                  else "message present, but the mapped fields are not logged by this firmware")
-    return json.dumps({"report":r,"channels":{g:ch[g] for g in GROUPS if g in ch},"missing":miss,"t0_s":t0,"path":track,"origin":origin or None,"mission":[items[k] for k in sorted(items)],
+    arm=None; start=None; volts=[None,None]; total=0
+    def at(x): return min(bat,key=lambda b:abs(b[0]-x))[1] if bat else None
+    for e in sorted(r["events"],key=lambda e:e["time_us"]):
+        k=e["type"].lower(); x=e["time_us"]
+        if k in("arm","armed") and start is None:
+            start=x
+            if volts[0] is None: volts[0]=at(x)
+        elif k in("disarm","disarmed"):
+            volts[1]=at(x)
+            if start is not None: total+=(x-start)/1e6; start=None
+    flight={"armed_v":volts[0],"disarmed_v":volts[1],"max_a":max(amps,default=None),
+        "max_thr_pct":max(thr)*100 if thr else None,"duration_s":total or None}
+    return json.dumps({"flight":flight,"report":r,"channels":{g:ch[g] for g in GROUPS if g in ch},"missing":miss,"t0_s":t0,"path":track,"origin":origin or None,"mission":[items[k] for k in sorted(items)],
         "timeline":[{"t":round(t/1e6-t0,3),"text":s} for t,s in sorted(ev)]})
 def full_series(path,group,t0_s,start,end):
     """Full-resolution samples for one group and time window (seconds on the app's axis)."""

@@ -30,7 +30,7 @@ import java.io.File
 
 private val NOTCH_COLORS = listOf(Color(0xFF5CE1A1), Color(0xFFFFD166), Color(0xFFEF6FA8), Color(0xFF4CC9F0))
 private val AXES = listOf("X (roll)", "Y (pitch)", "Z (yaw)")
-private val SOURCE_COLORS = mapOf(Source.PRE to Blue, Source.POST to Color(0xFF5CE1A1), Source.UNKNOWN to Color(0xFFB8B8B8),
+private val SOURCE_COLORS get() = mapOf(Source.BASELINE to Muted, Source.PRE to Blue, Source.POST to Color(0xFF5CE1A1), Source.UNKNOWN to Color(0xFFB8B8B8),
     Source.ESTIMATE to Orange)
 private val TRACE_COLORS = listOf(Color(0xFFA9BEFF), Color(0xFF5CE1A1), Color(0xFFFFD166), Color(0xFFEF6FA8), Color(0xFF4CC9F0),
     Color(0xFFFF8A3D), Color(0xFFC9A0FF), Color(0xFFE0E0E0), Color(0xFFFF6B6B))
@@ -137,7 +137,12 @@ private val OPTIONS = listOf(0 to "Double", 4 to "Triple", 6 to "Quintuple", 1 t
         Section.SPECTRUM -> SpectrumSection(vm, session, s, k, unit)
         Section.SPECTROGRAM -> SpectrogramSection(vm, s, k, unit)
         Section.RESPONSE -> ResponseSection(vm, session, s, k, unit)
-        Section.TUNE -> TuneSection(vm, session, s)
+        Section.TUNE -> {
+            val half = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp.dp * 0.45f
+            Column(Modifier.height(half).verticalScroll(rememberScrollState())) { SpectrumSection(vm, session, s, k, unit, true) }
+            HorizontalDivider()
+            Column(Modifier.height(half).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) { TuneSection(vm, session, s) }
+        }
     }
 }
 
@@ -200,9 +205,11 @@ private val OPTIONS = listOf(0 to "Double", 4 to "Triple", 6 to "Quintuple", 1 t
     })
 }
 
-@Composable private fun SpectrumSection(vm: FilterViewModel, session: Session, s: Settings, k: Double, unit: String) {
+@Composable private fun SpectrumSection(vm: FilterViewModel, session: Session, s: Settings, k: Double, unit: String, compact: Boolean = false) {
+    if (!compact) {
     Chips("Amplitude", Scale.entries.map { it to it.label }, { it == s.scale }) { x -> vm.change { it.copy(scale = x) } }
     Chips("Axis scale", listOf(false to "Linear", true to "Log"), { it == vm.logX }) { vm.logX = it }
+    }
     val traces = vm.results.traces
     Chips("Show", traces.map { it.source }.distinct().map { it to it.label }, { it !in vm.hiddenSources }) {
         vm.hiddenSources = if (it in vm.hiddenSources) vm.hiddenSources - it else vm.hiddenSources + it }
@@ -215,7 +222,7 @@ private val OPTIONS = listOf(0 to "Double", 4 to "Triple", 6 to "Quintuple", 1 t
                 if (trace.source == Source.POST) base.copy(alpha = 0.55f) else base
             }
             PlotLine(name, color, DoubleArray(trace.spectrum.freq.size) { trace.spectrum.freq[it] * k }, trace.spectrum.axes[a],
-                dashed = trace.source == Source.ESTIMATE)
+                dashed = trace.source == Source.ESTIMATE || trace.source == Source.BASELINE)
         }
     }
     val notches = vm.results.marks.map { it.notch }.distinct()

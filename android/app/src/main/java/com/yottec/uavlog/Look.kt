@@ -15,14 +15,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
 
-val Night = Color(0xFF141926); val Orange = Color(0xFFFF6B2C)
-val Sky = Brush.verticalGradient(listOf(Color(0xFF2B3550), Night))
+val Night: Color get() = Color(if (dark) 0xFF141926 else 0xFFF6F7FA); val Orange = Color(0xFFFF6B2C)
+val Sky: Brush get() = Brush.verticalGradient(listOf(Color(if (dark) 0xFF2B3550 else 0xFFC7D6F2), Night))
 private val Head = FontFamily(android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD))
 
 @Composable fun Skin(content: @Composable () -> Unit) {
+  dark = androidx.compose.foundation.isSystemInDarkTheme()
   val b = Typography()
   MaterialTheme(
-    colorScheme = darkColorScheme(primary = Orange, onPrimary = Night, secondary = Blue, background = Night, surface = Night, onSurface = Color(0xFFEDF0F5), surfaceVariant = Panel, outline = Color(0xFF4A5366)),
+    colorScheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(primary = Orange, onPrimary = Night, secondary = Blue, background = Night, surface = Night, onSurface = Ink, onBackground = Ink, surfaceVariant = Panel, outline = Color(0xFF4A5366)),
     shapes = Shapes(small = RoundedCornerShape(2.dp), medium = RoundedCornerShape(4.dp), large = RoundedCornerShape(8.dp)),
     typography = b.copy(headlineMedium = b.headlineMedium.copy(fontFamily = Head, fontSize = 38.sp, lineHeight = 40.sp),
       headlineSmall = b.headlineSmall.copy(fontFamily = Head), titleLarge = b.titleLarge.copy(fontFamily = Head),
@@ -35,9 +36,10 @@ private val Head = FontFamily(android.graphics.Typeface.create("sans-serif-conde
   val stage: @Composable (Modifier) -> Unit = { m ->
     Box(m.background(Sky, RoundedCornerShape(8.dp))) {
       Hangar(Modifier.fillMaxSize())
-      Column(Modifier.padding(16.dp)) {
-        Text("UAV Log\nIntelligence", style = MaterialTheme.typography.headlineMedium)
-        Text("Rohit Kumar Rathore", color = Muted) }
+      Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Image(painterResource(R.drawable.logo), "Logo", Modifier.height(40.dp))
+        Spacer(Modifier.width(10.dp))
+        Column { Text("UAV Log Intelligence", style = MaterialTheme.typography.titleLarge); Text("Rohit Kumar Rathore", color = Muted) } }
       Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(12.dp)) {
         s.progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
         if (s.status.isNotEmpty()) Text(s.status)
@@ -48,7 +50,6 @@ private val Head = FontFamily(android.graphics.Typeface.create("sans-serif-conde
   val ledger: @Composable (Modifier) -> Unit = { m ->
     LazyColumn(m) {
       item { Row(verticalAlignment = Alignment.CenterVertically) {
-        Image(painterResource(R.drawable.logo), "Office logo", Modifier.height(36.dp))
         Spacer(Modifier.weight(1f)); TextButton({ s.screen = "settings" }) { Text("Settings") } }
         Text("Recent flights", style = MaterialTheme.typography.titleMedium)
         Text("${s.flights.size} stored on this device. Nothing is uploaded.", color = Muted)

@@ -1,4 +1,9 @@
 package com.yottec.uavlog
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -103,8 +108,21 @@ fun buildPath(sr: Ser, from: Float, to: Float, lo: Float, hi: Float, w: Float, h
   Text("$title [$unit]  [$span]" + (if (useFull) "  FULL-RATE" else ""), Modifier.padding(top = 12.dp), color = Cyan, style = MaterialTheme.typography.labelLarge)
   var boxW by remember { mutableStateOf(1f) }
   var tipW by remember { mutableStateOf(0f) }
+  val zoomTo by rememberUpdatedState(window)
   val density = LocalDensity.current
-  Box(Modifier.fillMaxWidth().height(180.dp).onSizeChanged { boxW = it.width.toFloat().coerceAtLeast(1f) }) {
+  Box(Modifier.fillMaxWidth().height(180.dp).onSizeChanged { boxW = it.width.toFloat().coerceAtLeast(1f) }.pointerInput(Unit) {
+    awaitEachGesture {
+      do {
+        val e = awaitPointerEvent(PointerEventPass.Initial)
+        if (e.changes.count { it.pressed } >= 2) {
+          val w = s.to - s.from; val c = e.calculateCentroid().x / size.width
+          val next = w / e.calculateZoom().coerceAtLeast(.01f)
+          zoomTo(s.from + c*w - c*next - e.calculatePan().x / size.width * next, next)
+          e.changes.forEach { it.consume() }
+        }
+      } while (e.changes.any { it.pressed })
+    }
+  }) {
     Box(Modifier.fillMaxSize()
       .pointerInput(s.panMode) {
         detectTapGestures(onPress = { o -> s.cursor = s.from + (o.x / size.width).coerceIn(0f, 1f) * (s.to - s.from); tryAwaitRelease() })
@@ -122,12 +140,12 @@ fun buildPath(sr: Ser, from: Float, to: Float, lo: Float, hi: Float, w: Float, h
         val paths = shown.map { it to buildPath(series[it], s.from, s.to, lo, hi, w, h) }
         onDrawBehind {
           drawRect(Color(0x33223355))
-          for (k in 1..3) drawLine(Color(0x22FFFFFF), Offset(0f, h * k / 4f), Offset(w, h * k / 4f), 1f)
+          for (k in 1..3) drawLine(Ink.copy(alpha = .13f), Offset(0f, h * k / 4f), Offset(w, h * k / 4f), 1f)
           paths.forEach { (i, p) -> drawPath(p, palette[i % palette.size], style = Stroke(1.6.dp.toPx())) }
           val c = s.cursor
           if (c != null && c >= s.from && c <= s.to) {
             val cx = (c - s.from) / (s.to - s.from) * w
-            drawLine(Color.White, Offset(cx, 0f), Offset(cx, h), 1.5.dp.toPx())
+            drawLine(Ink, Offset(cx, 0f), Offset(cx, h), 1.5.dp.toPx())
             shown.forEach { i ->
               val sr = series[i]
               val k = nearestIdx(sr.t, c)
@@ -146,7 +164,7 @@ fun buildPath(sr: Ser, from: Float, to: Float, lo: Float, hi: Float, w: Float, h
       val tx = if (cxPx + gap + tipW > boxW) cxPx - gap - tipW else cxPx + gap
       Column(Modifier.offset { IntOffset(tx.coerceIn(0f, (boxW - tipW).coerceAtLeast(0f)).toInt(), 4.dp.roundToPx()) }
         .onSizeChanged { tipW = it.width.toFloat() }
-        .background(Color(0xEE0B1220), RoundedCornerShape(8.dp)).padding(8.dp)) {
+        .background(Panel, RoundedCornerShape(8.dp)).padding(8.dp)) {
         Text("t = %.3f s".format(c), color = Cyan, style = MaterialTheme.typography.labelSmall)
         shown.forEach { i ->
           val sr = series[i]

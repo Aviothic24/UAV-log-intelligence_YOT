@@ -16,7 +16,7 @@ import java.io.File
 
 enum class Section(val label: String) { SPECTRUM("Spectrum"), SPECTROGRAM("Spectrogram"), RESPONSE("Response"), TUNE("Tune") }
 enum class Source(val label: String) {
-    PRE("Logged pre-filter"), POST("Logged post-filter"), UNKNOWN("Logged, stage not confirmed"), ESTIMATE("SIMULATED estimate")
+    PRE("Logged pre-filter"), POST("Logged post-filter"), UNKNOWN("Logged, stage not confirmed"), BASELINE("Before (log values)"), ESTIMATE("SIMULATED estimate")
 }
 
 class Trace(val gyro: Int, val source: Source, val spectrum: Spectrum)
@@ -161,6 +161,8 @@ class FilterViewModel(app: Application) : AndroidViewModel(app) {
                         val reasons = if (pre == null) listOf("There is no pre-filter data.") else session.blockers(s, pre)
                         if (reasons.isEmpty()) {
                             if (session.whyEmpty(s, pre!!) == null) session.spectrum(s, pre, estimate = true)?.let { traces += Trace(g, Source.ESTIMATE, it) }
+                            if (s.params != original && session.whyEmpty(s, pre) == null)
+                                session.spectrum(s.copy(params = original), pre, estimate = true)?.let { traces += Trace(g, Source.BASELINE, it) }
                         } else blocked += reasons.map { "Gyro ${g + 1}: $it" }
                         (pre ?: of.firstOrNull())?.let { d ->
                             val sp = session.spectraOf(d, s)

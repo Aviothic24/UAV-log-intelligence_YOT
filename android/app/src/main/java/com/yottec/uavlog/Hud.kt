@@ -1,4 +1,5 @@
 package com.yottec.uavlog
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -26,8 +27,20 @@ import kotlin.math.*
   var time by remember(j) { mutableFloatStateOf(0f) }
   val span = feeds.maxOf { it?.t?.lastOrNull() ?: 0f }
   LaunchedEffect(j) { var last = withFrameNanos { it }; while (span > 0f) withFrameNanos { time = (time + (it - last)/1e9f) % span; last = it } }
+  val ctx = androidx.compose.ui.platform.LocalContext.current
+  var gx by remember { mutableFloatStateOf(0f) }; var gy by remember { mutableFloatStateOf(0f) }
+  DisposableEffect(Unit) {
+    val sm = ctx.getSystemService(android.content.Context.SENSOR_SERVICE) as android.hardware.SensorManager
+    val l = object : android.hardware.SensorEventListener {
+      override fun onSensorChanged(e: android.hardware.SensorEvent) { gx += (e.values[0] - gx)*.15f; gy += (e.values[1] - gy)*.15f }
+      override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+    }
+    sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)?.let { sm.registerListener(l, it, android.hardware.SensorManager.SENSOR_DELAY_UI) }
+    onDispose { sm.unregisterListener(l) }
+  }
   val ink = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
-  Canvas(Modifier.widthIn(max = 500.dp).fillMaxWidth(.92f).aspectRatio(924f/690f)) {
+  Canvas(Modifier.fillMaxWidth().aspectRatio(924f/690f).graphicsLayer {
+    rotationZ = (gx*1.5f).coerceIn(-12f, 12f); rotationY = (-gx*2f).coerceIn(-14f, 14f); rotationX = ((gy - 6f)*1.5f).coerceIn(-12f, 12f) }) {
     val now = feeds.map { s -> if (s == null || s.v.isEmpty()) null else s.v[nearestIdx(s.t, time).coerceIn(0, s.v.size - 1)] }
     val roll = now[0] ?: 0f; val pitch = now[1] ?: 0f; val yaw = now[2] ?: 0f
     val pale = Color(0xFFE4E4E4); val mid = Offset(462f, 377f)

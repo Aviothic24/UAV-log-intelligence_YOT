@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.yottec.uavlog.filter.ui
 
+import com.yottec.uavlog.Ink
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -119,8 +120,8 @@ private fun label(v: Double) = if (abs(v) >= 100 || v == 0.0) "%.0f".format(v) e
                 fun py(v: Double) = (h - (v - lo) / (hi - lo) * h).toFloat()
                 clipRect {
                     for (k in 1..3) {
-                        drawLine(Color(0x22FFFFFF), Offset(0f, h * k / 4), Offset(w, h * k / 4), 1f)
-                        drawLine(Color(0x22FFFFFF), Offset(w * k / 4, 0f), Offset(w * k / 4, h), 1f)
+                        drawLine(Ink.copy(alpha = .13f), Offset(0f, h * k / 4), Offset(w, h * k / 4), 1f)
+                        drawLine(Ink.copy(alpha = .13f), Offset(w * k / 4, 0f), Offset(w * k / 4, h), 1f)
                     }
                     selection?.let { (a, b) -> drawRect(Color(0x33FF6B2C), Offset(px(a), 0f), Size(max(px(b) - px(a), 1f), h)) }
                     for (m in marks) {
@@ -147,7 +148,7 @@ private fun label(v: Double) = if (abs(v) >= 100 || v == 0.0) "%.0f".format(v) e
                         drawPath(path, l.color, style = Stroke(1.5.dp.toPx(),
                             pathEffect = if (l.dashed) PathEffect.dashPathEffect(floatArrayOf(12f, 7f), 0f) else null))
                     }
-                    state.cursor?.let { drawLine(Color.White, Offset(px(it), 0f), Offset(px(it), h), 1.dp.toPx()) }
+                    state.cursor?.let { drawLine(Ink, Offset(px(it), 0f), Offset(px(it), h), 1.dp.toPx()) }
                 }
             }
         }

@@ -57,9 +57,15 @@ fun statusColor(s: String) = when (s) { "good", "evaluated" -> Okc; "degraded" -
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("Vehicle" to if (fw.isNull("vehicle")) "Unknown" else fw.getString("vehicle"),
           "Firmware" to if (fw.isNull("version")) "Unknown" else fw.getString("version"),
-          "Log span" to if (r.isNull("duration_s")) "Unavailable" else "%.1f s".format(r.getDouble("duration_s"))).forEach { (label, value) ->
+          "Log span" to if (r.isNull("duration_s")) "Unavailable" else dur(r.getDouble("duration_s"))).forEach { (label, value) ->
           Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Panel)) { Column(Modifier.padding(10.dp)) {
             Text(label, color = Muted, style = MaterialTheme.typography.labelSmall); Text(value, style = MaterialTheme.typography.titleMedium, maxLines = 1) } } } }
+      val f = j.optJSONObject("flight")
+      fun v(k: String, fmt: String) = if (f == null || f.isNull(k)) "Not logged" else fmt.format(f.getDouble(k))
+      for ((l, value) in listOf("Battery at arm" to v("armed_v", "%.2f V"), "Battery at disarm" to v("disarmed_v", "%.2f V"), "Maximum current" to v("max_a", "%.1f A"),
+          "Maximum throttle" to v("max_thr_pct", "%.0f %%"), "Armed flight time" to (if (f == null || f.isNull("duration_s")) "Not logged" else dur(f.getDouble("duration_s")))))
+        Row(Modifier.fillMaxWidth()) { Text(l, Modifier.weight(1f), color = Muted); Text(value) }
+      if (f == null) Text("Re-import this log to compute the flight summary.", color = Cyan)
       Chip("DATA " + q.getString("status").uppercase(), statusColor(q.getString("status"))) } }
     item { Section("Flight summary", true) {
       val fl = r.optJSONObject("flight_summary")
@@ -102,7 +108,7 @@ fun statusColor(s: String) = when (s) { "good", "evaluated" -> Okc; "degraded" -
       Text(f.getString("title"), style = MaterialTheme.typography.titleLarge)
       Text(if (f.getString("rule_id").startsWith("ERR-")) "RECORDED BY FIRMWARE" else "MEASURED FACT", color = Cyan, style = MaterialTheme.typography.labelMedium)
       Text("${m.get("value")} ${m.getString("unit")}", style = MaterialTheme.typography.headlineSmall)
-      Text("Confidence ${conf.getString("level")}   Phase ${f.getString("phase")}   Start %.2f s   End %s   Duration %s".format(st, en?.let { "%.2f s".format(it) } ?: "not recorded", en?.let { "%.2f s".format(it - st) } ?: "unavailable"), color = Muted)
+      Text("Confidence ${conf.getString("level")}   Phase ${f.getString("phase")}   Start %.2f s   End %s   Duration %s".format(st, en?.let { "%.2f s".format(it) } ?: "not recorded", en?.let { dur(it - st) } ?: "unavailable"), color = Muted)
       Button({ s.focus = groups; s.selected = null; s.from = maxOf(0f, (st - 10).toFloat()); s.to = minOf(s.end, ((en ?: st) + 10).toFloat()); s.cursor = st.toFloat(); s.detail = null; s.tab = 6 }, enabled = groups.isNotEmpty()) { Text("View Evidence Graph") }
       if (groups.isEmpty()) Text("No graph is linked to this finding.", color = Muted) }
     item { Section("Detection criterion and source", true) {
