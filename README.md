@@ -138,6 +138,7 @@ Set `ANTHROPIC_API_KEY` in the server environment only if you want AI explanatio
 `.github/workflows/android.yml` runs the tests, builds the debug APK and runs an emulator smoke test on every push.
 
 ## More
+- [Filter review tab: usage, verification and licence](docs/FILTER_REVIEW.md)
 - [Known issues and verification status](docs/KNOWN_ISSUES.md)
 - [Migration summary by branch](docs/MIGRATION.md)
 - [Changelog](CHANGELOG.md)

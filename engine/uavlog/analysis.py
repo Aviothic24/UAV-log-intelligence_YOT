@@ -1,5 +1,6 @@
 import hashlib, json, re, mmap, os, collections
 from .decoder import Log
+from .flight import Flight
 from .diag import Ctx, build, finalize
 from .rootcause import investigate
 from .recommend import recommend
@@ -11,6 +12,18 @@ SENSORS={"imu":"IMU","gps":"GPS","compass":"MAG","barometer":"BARO","battery":"B
 from importlib.resources import files
 MODES=json.loads(files("uavlog").joinpath("modes.json").read_text())
 
+def preread(data,cancelled=None):
+    """PARM and arm records are written after sensor data has started, so read them before the rules run."""
+    params={}; armed=None; air=None
+    for name,row in Log(data,cancelled=cancelled).records(only={"PARM","ARM","EV"}):
+        if name=="PARM":
+            if isinstance(row.get("Name"),str) and isinstance(row.get("Value"),(int,float)): params.setdefault(row["Name"],row["Value"])
+        if name=="EV" and air is None and row.get("Id") in (18,28): air=row["Id"]==18   # first land event is a landing: began airborne
+        if name!="PARM" and armed is None and row.get("TimeUS") is not None:
+            if name=="ARM": armed=bool(row.get("ArmState"))
+            elif name=="EV" and row.get("Id") in (10,11): armed=row["Id"]==10
+    return params,armed is False,air   # first arm record is a disarm: the log began armed
+
 def analyze(data,progress=None,cancelled=None,sink=None):
     from . import ENGINE_VERSION as E, RULESET_VERSION as R
     log=Log(data,progress,cancelled)
@@ -18,7 +31,9 @@ def analyze(data,progress=None,cancelled=None,sink=None):
     params={}; found=set(); frames=set(); events=[]; modes=[]; errors=[]
     units={}; mults={}; fmtu={}; last={}; back=collections.Counter(); gaps=0
     lo=hi=prev=None; untimed=damaged=0
-    ctx=Ctx(); mods,route=build(ctx)
+    ctx=Ctx(); mods,route=build(ctx); flight=Flight()
+    ctx.p,began_armed,ctx.airborne=preread(data,cancelled)
+    if began_armed: ctx.armed=True
     for name,row in log.records():
         if name=="PARM" and not (isinstance(row.get("Name"),str) and "Value" in row and isinstance(row["Value"],(int,float,type(None)))):
             damaged+=1; continue
@@ -28,7 +43,7 @@ def analyze(data,progress=None,cancelled=None,sink=None):
         if t is None and name in ("ARM","EV","MODE","ERR"):  # damaged record: no timestamp to place it
             untimed+=1; continue
         if t is not None and name not in ("FMTU","UNIT","MULT","PARM"):
-            key=(name,None if name.startswith("PID") else row.get("I",row.get("Instance",row.get("C"))))
+            key=(name,None if name.startswith("PID") else row.get("I",row.get("Instance",row.get("Inst",row.get("IMU",row.get("C"))))))
             if t<last.get(key,0): back[name]+=1
             last[key]=t
             if prev is not None and t-prev>10e6: gaps+=1
@@ -52,6 +67,8 @@ def analyze(data,progress=None,cancelled=None,sink=None):
         if name=="PARM": ctx.p[row["Name"]]=row["Value"]
         if events: ctx.armed=events[-1]["type"]=="armed"
         elif name=="FMT" and row["Name"] in ("ARM","EV") and ctx.armed is None: ctx.armed=False   # log can record arming: disarmed until first arm event
+        if name=="EV" and row.get("Id") in (18,28): ctx.airborne=row["Id"]==28
+        flight.feed(name,row)
         for m in route.get(name,()): m.feed(name,row)
     vehicles={v for v,_ in found}; versions={x for _,x in found}
     fw={"vehicle":vehicles.pop() if len(vehicles)==1 else None,
@@ -80,7 +97,7 @@ def analyze(data,progress=None,cancelled=None,sink=None):
     if gaps: warnings.append(f"{gaps} time gaps over 10 s")
     size=len(data)
     status="invalid" if not counts else "degraded" if (log.truncated or log.bad_bytes>size*.001 or back or log.undecodable) else "good"
-    ctx.q=status; diags=finalize(mods,ctx,fw["vehicle"],events,lo)
+    ctx.q=status; diags=finalize(mods,ctx,fw["vehicle"],events,lo,began_armed)
     res={"contract_version":"1.3","engine_version":E,"ruleset_version":R,
       "file":{"sha256":hashlib.sha256(data).hexdigest(),"size_bytes":size},
       "firmware":fw,
@@ -88,7 +105,7 @@ def analyze(data,progress=None,cancelled=None,sink=None):
         "unknown_ids":log.unknown,"undecodable":{k:len(v) for k,v in log.undecodable.items()},
         "backward_timestamps":dict(back),"time_gaps":gaps,"warnings":warnings,"checksum_available":False},
       "duration_s":(hi-lo)/1e6 if lo is not None else None,
-      "events":events,"modes":modes,"errors":errors,
+      "flight_summary":flight.result(hi),"events":events,"armed_intervals_us":[[a,b if b is not None else hi] for a,b in ctx.arms],"modes":modes,"errors":errors,
       "sensors":{k:has(v) for k,v in SENSORS.items()},
       "messages":dict(counts),"missing_messages":missing,"definitions":definitions,
       "parameters":{"source":"recorded_in_log","values":{k:v["value"] for k,v in params.items()},

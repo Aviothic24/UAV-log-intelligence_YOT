@@ -21,10 +21,10 @@ const val INTRO_MS = 9000
       androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(16.dp)) {
         val end = androidx.compose.ui.geometry.Offset(size.width*p.value, center.y); val start = androidx.compose.ui.geometry.Offset(0f, center.y)
         val round = androidx.compose.ui.graphics.StrokeCap.Round
-        drawLine(androidx.compose.ui.graphics.Color(0x33302080), start, androidx.compose.ui.geometry.Offset(size.width, center.y), 5.dp.toPx(), round)
-        drawLine(Brand.copy(alpha = .25f), start, end, 11.dp.toPx(), round)
-        drawLine(Brand, start, end, 5.dp.toPx(), round)
-        drawCircle(Brand, 5.dp.toPx(), end)
+        drawLine(androidx.compose.ui.graphics.Color.White.copy(alpha = .12f), start, androidx.compose.ui.geometry.Offset(size.width, center.y), 5.dp.toPx(), round)
+        drawLine(Orange.copy(alpha = .25f), start, end, 11.dp.toPx(), round)
+        drawLine(Orange, start, end, 5.dp.toPx(), round)
+        drawCircle(androidx.compose.ui.graphics.Color.White, 5.dp.toPx(), end)
       }
       Spacer(Modifier.height(10.dp))
       Text("Loading...", color = Muted, style = MaterialTheme.typography.titleMedium)

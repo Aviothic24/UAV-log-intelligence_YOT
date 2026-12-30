@@ -1,4 +1,5 @@
 package com.yottec.uavlog
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
@@ -31,7 +32,7 @@ import kotlin.math.*
   LockPortrait()
   androidx.compose.material3.FilterChip(live, { live = !live }, { androidx.compose.material3.Text(if (live) "Attitude: PHONE (not log data)" else "Attitude: LOG REPLAY") })
   val ink = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
-  Canvas(Modifier.widthIn(max = 500.dp).fillMaxWidth(.92f).aspectRatio(924f/690f)) {
+  Canvas(Modifier.fillMaxWidth().aspectRatio(924f/690f)) {
     val now = feeds.map { s -> if (s == null || s.v.isEmpty()) null else s.v[nearestIdx(s.t, time).coerceIn(0, s.v.size - 1)] }
     val device = if (live) phone.value else null
     val roll = device?.get(0) ?: now[0] ?: 0f; val pitch = device?.get(1) ?: now[1] ?: 0f; val yaw = device?.get(2) ?: now[2] ?: 0f
@@ -78,7 +79,7 @@ import kotlin.math.*
         line(x, 165f, x, 165f - ((now[n] ?: 0f)/60f).coerceIn(.03f, 1f)*70f, if ((now[n] ?: 0f) > 30f) Color.Red else Color(0xFF127A12), 8f) }
       write("%02d:%02d".format(time.toInt()/60, time.toInt() % 60), 860f, 184f)
       past("events", time)?.let { write(it.getString("type").uppercase(), 462f, 297f, 40f, red) }
-      if (live) write(if (device == null) "NO PHONE SENSOR DATA" else "PHONE ATTITUDE", 462f, 520f, 30f, red)
+      if (live) write(if (device == null) "NO PHONE SENSOR DATA" else "PHONE ATTITUDE", 462f, 520f, 30f, android.graphics.Color.RED)
       write("AS --", 4f, 582f, align = left); write("GS " + (now[4]?.let { "%.1fm/s".format(it) } ?: "--"), 4f, 612f, align = left)
       write(past("modes", time)?.let { if (it.isNull("name")) "Mode " + it.optString("number") else it.getString("name") } ?: "Unknown", 920f, 582f, c = red, align = android.graphics.Paint.Align.RIGHT)
       write("Bat1 " + (now[5]?.let { "%.2fv".format(it) } ?: "--") + " " + (now[6]?.let { "%.1f A".format(it) } ?: ""), 24f, 708f, 28f, if (now[5] == null) red else -1, left)

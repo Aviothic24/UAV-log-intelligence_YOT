@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.yottec.uavlog.filter.ui.FilterReviewTab
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import org.json.JSONArray
@@ -37,10 +38,18 @@ class MainActivity : ComponentActivity() {
     setContent { Skin {
       var intro by rememberSaveable { mutableStateOf(true) }
       Surface(Modifier.fillMaxSize(), color = Navy) {
-        if (intro) Intro { intro = false } else Box(Modifier.safeDrawingPadding().padding(12.dp)) { App(viewModel()) } } } }
+        if (intro) Intro { intro = false } else Box(Modifier.safeDrawingPadding().padding(horizontal = 4.dp, vertical = 8.dp)) { App(viewModel()) } } } }
   }
 }
-val Navy = Night; val Panel = Color(0xFFFFFFFF); val Cyan = Color(0xFF0A5F94); val Blue = Color(0xFF1B4FB0); val Muted = Color(0xFF454D66)
+var dark by mutableStateOf(false)
+private fun pick(d: Long, l: Long) = Color(if (dark) d else l)
+val Navy: Color get() = Night
+val Panel: Color get() = pick(0xFF1F2636, 0xFFE6EAF2)
+val Cyan: Color get() = pick(0xFFFF9A6B, 0xFFB4430F)
+val Blue: Color get() = pick(0xFFA9BEFF, 0xFF2F4DB0)
+val Muted: Color get() = pick(0xFFA3ADC2, 0xFF525C70)
+val Ink: Color get() = pick(0xFFFFFFFF, 0xFF141926)
+fun dur(s: Double) = if (s <= 60) "%.1f s".format(s) else Math.round(s).let { "%d min %02d s".format(it / 60, it % 60) }
 
 fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 @Composable fun Lines(l: List<String>) = LazyColumn { items(l) { Text(it, Modifier.padding(vertical = 4.dp)) } }
@@ -48,7 +57,7 @@ fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 @Composable fun Timeline(s: Store, j: JSONObject) {
   val ev = remember(j) { j.getJSONArray("timeline").objects() }
   LazyColumn { items(ev) { e -> val t = e.getDouble("t").toFloat()
-    Text("%.2f s  %s".format(t, e.getString("text")), Modifier.fillMaxWidth().clickable {
+    Text("%s  %s".format(dur(t.toDouble()), e.getString("text")), Modifier.fillMaxWidth().clickable {
       s.from = maxOf(0f, t - 10); s.to = minOf(s.end, t + 10); s.cursor = t; s.tab = 6 }.padding(vertical = 10.dp)) } }
 }
 
@@ -77,12 +86,13 @@ fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
       OutlinedButton({ s.panMode = !s.panMode }) { Text(if (s.panMode) "Mode: Pan" else "Mode: Cursor") }
       TextButton({ s.loadFull(chosen) }, enabled = !s.fullBusy) { Text("Full-rate data") } }
     if (s.status.isNotEmpty()) Text(s.status, color = Muted, style = MaterialTheme.typography.labelSmall)
-    Text("%.1f–%.1f s".format(s.from, s.to) + (s.cursor?.let { "  cursor %.2f s".format(it) } ?: ""))
+    Text("${dur(s.from.toDouble())} – ${dur(s.to.toDouble())}" + (s.cursor?.let { "  cursor %.2f s".format(it) } ?: ""))
     LazyColumn { items(groups.filter { it in chosen }) { g -> Chart(s, g, ch.getJSONArray(g), ::window) } }
   }
 }
 
-val palette = listOf(0xFF0B6FB0, 0xFFB45309, 0xFF00743A, 0xFFC00D1A, 0xFF5B21B6, 0xFF111827).map { Color(it) }
+private val brightPalette = listOf(Color(0xFF4FC3F7), Color(0xFFFFB74D), Color(0xFF81C784), Color(0xFFE57373), Color(0xFFBA68C8), Color(0xFFFFF176))
+val palette: List<Color> get() = if (dark) brightPalette else brightPalette.map { lerp(it, Color.Black, .4f) }
 
 fun JSONArray.strs() = (0 until length()).map { getString(it) }
 
@@ -150,12 +160,34 @@ fun JSONArray.strs() = (0 until length()).map { getString(it) }
   }
 }
 
+@Composable fun ExportButtons(s: Store) {
+  val pdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { it?.let { u -> s.export(u, "pdf") } }
+  val word = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document")) { it?.let { u -> s.export(u, "docx") } }
+  Row {
+    Button({ pdf.launch(s.reportName("pdf")) }) { Text("PDF (.pdf)") }
+    Spacer(Modifier.width(12.dp))
+    Button({ word.launch(s.reportName("docx")) }) { Text("Word (.docx)") }
+  }
+}
+
+private const val EXPORT_PASSWORD = "UAV189"
+
 @Composable fun Reports(s: Store) {
-  val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { it?.let(s::exportPdf) }
-  Column(Modifier.padding(top = 12.dp)) {
-    Text("Creates the PDF engineering report on this device (no internet). Cloud AI is not used.")
-    Button({ save.launch("uav-report.pdf") }) { Text("Generate and export PDF") }
-    Text(s.status)
+  var typed by remember { mutableStateOf("") }
+  var unlocked by remember { mutableStateOf(false) }
+  Column(Modifier.padding(top = 12.dp).verticalScroll(rememberScrollState())) {
+    if (!unlocked) {
+      Text("Enter the password to export the report.")
+      OutlinedTextField(typed, { typed = it }, label = { Text("Password") }, singleLine = true,
+        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+      Button({ unlocked = typed == EXPORT_PASSWORD; if (!unlocked) typed = "" }) { Text("Unlock export") }
+    } else {
+      Text("For satellite maps, enter your Google Maps Static API key. The flight coordinates are then sent to Google and internet is needed.")
+      OutlinedTextField(s.mapKey, s::saveMapKey, label = { Text("Google Maps API key (optional)") }, singleLine = true)
+      Text("Choose the report format.")
+      ExportButtons(s)
+      Text(s.status)
+    }
   }
 }
 
@@ -169,7 +201,7 @@ fun JSONArray.strs() = (0 until length()).map { getString(it) }
       Text("About and credits", style = MaterialTheme.typography.titleMedium)
       Text("Author: Rohit Kumar Rathore\nEmail: RohitRathore.uavision@gmail.com\nOrganisation: YOTTEC SYSTEMS PVT LTD.")
       Text("Privacy and data handling", style = MaterialTheme.typography.titleMedium)
-      Text("All decoding, diagnostics, graphs and PDF reports run on this device. Flight logs are copied into private app storage and are never uploaded. Cloud AI explanations are not part of this app version.")
+      Text("All decoding, diagnostics, graphs and PDF reports run on this device. Flight logs are copied into private app storage and are never uploaded. If you enter a Google Maps API key, exporting a report sends the flight path coordinates to Google. Cloud AI explanations are not part of this app version.")
       Text("Stored data", style = MaterialTheme.typography.titleMedium)
       Button({ if (sure) { s.deleteAll(); sure = false } else sure = true }, enabled = s.progress == null) { Text(if (sure) "Confirm: delete ALL stored flights" else "Delete all stored flights") } }
   }
@@ -226,9 +258,9 @@ fun JSONArray.strs() = (0 until length()).map { getString(it) }
     j != null -> {
       BackHandler { s.open = null }
       FlightShell(s.tab, { s.tab = it }) {
-        if (s.tab != 6) PenSketch(listOf("airframe", "fc", "motor", "gps", "power", "rc", "gps", "rc", "fc", "airframe")[s.tab])
+        if (s.tab != 6) PenSketch(listOf("airframe", "fc", "motor", "gps", "power", "rc", "gps", "rc", "fc", "motor", "airframe")[s.tab])
         when (s.tab) { 0 -> Overview(j); 1 -> Summary(j); 2 -> Analysis(s, j); 3 -> Findings(s, j); 4 -> RootCause(j); 5 -> Actions(j)
-          6 -> Graphs(s, j.getJSONObject("channels"), j.optJSONObject("missing")); 7 -> Timeline(s, j); 8 -> Data(j); else -> Reports(s) }
+          6 -> Graphs(s, j.getJSONObject("channels"), j.optJSONObject("missing")); 7 -> Timeline(s, j); 8 -> Data(j); 9 -> FilterReviewTab(viewModel(), s.openDir); else -> Reports(s) }
       }
     }
     s.screen == "settings" -> { BackHandler { s.screen = "home" }; Box(Modifier.fillMaxSize()) { PenSketch("fc"); SettingsScreen(s) } }
