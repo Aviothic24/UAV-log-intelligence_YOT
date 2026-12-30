@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package com.yottec.uavlog.filter.ui
 
-import com.yottec.uavlog.Ink
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -26,7 +25,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.yottec.uavlog.Muted
-import com.yottec.uavlog.Panel
+import com.yottec.uavlog.PlotBg
 import com.yottec.uavlog.filter.Line
 import com.yottec.uavlog.filter.Spectrogram
 import kotlin.math.*
@@ -107,7 +106,7 @@ private fun label(v: Double) = if (abs(v) >= 100 || v == 0.0) "%.0f".format(v) e
             Column(Modifier.width(40.dp).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
                 for (k in 4 downTo 0) Text(label(lo + (hi - lo) * k / 4), color = Muted, style = MaterialTheme.typography.labelSmall)
             }
-            Canvas(Modifier.weight(1f).fillMaxHeight().background(Panel).plotGestures(all.size to logX, full,
+            Canvas(Modifier.weight(1f).fillMaxHeight().background(PlotBg).plotGestures(all.size to logX, full,
                 cursor = { p, size -> state.cursor = back(t(from) + (p.x / size.width).coerceIn(0f, 1f) * (t(to) - t(from))) },
                 transform = { centre, zoom, pan, size ->
                     val a = t(state.view?.first ?: fullLo); val w = t(state.view?.second ?: fullHi) - a
@@ -120,8 +119,8 @@ private fun label(v: Double) = if (abs(v) >= 100 || v == 0.0) "%.0f".format(v) e
                 fun py(v: Double) = (h - (v - lo) / (hi - lo) * h).toFloat()
                 clipRect {
                     for (k in 1..3) {
-                        drawLine(Ink.copy(alpha = .13f), Offset(0f, h * k / 4), Offset(w, h * k / 4), 1f)
-                        drawLine(Ink.copy(alpha = .13f), Offset(w * k / 4, 0f), Offset(w * k / 4, h), 1f)
+                        drawLine(Color.White.copy(alpha = .13f), Offset(0f, h * k / 4), Offset(w, h * k / 4), 1f)
+                        drawLine(Color.White.copy(alpha = .13f), Offset(w * k / 4, 0f), Offset(w * k / 4, h), 1f)
                     }
                     selection?.let { (a, b) -> drawRect(Color(0x33FF6B2C), Offset(px(a), 0f), Size(max(px(b) - px(a), 1f), h)) }
                     for (m in marks) {
@@ -148,7 +147,7 @@ private fun label(v: Double) = if (abs(v) >= 100 || v == 0.0) "%.0f".format(v) e
                         drawPath(path, l.color, style = Stroke(1.5.dp.toPx(),
                             pathEffect = if (l.dashed) PathEffect.dashPathEffect(floatArrayOf(12f, 7f), 0f) else null))
                     }
-                    state.cursor?.let { drawLine(Ink, Offset(px(it), 0f), Offset(px(it), h), 1.dp.toPx()) }
+                    state.cursor?.let { drawLine(Color.White, Offset(px(it), 0f), Offset(px(it), h), 1.dp.toPx()) }
                 }
             }
         }
@@ -170,7 +169,7 @@ private fun label(v: Double) = if (abs(v) >= 100 || v == 0.0) "%.0f".format(v) e
             } ?: "–"
             Triple(l, value, if (l.dashed) "┅" else "━")
         }
-        for (pair in entries.chunked(if (full || entries.size > 4) 2 else 1)) Row(Modifier.fillMaxWidth()) {
+        for (pair in entries.chunked(if (full || entries.size > 4) 2 else 1)) Row(Modifier.fillMaxWidth().background(PlotBg).padding(horizontal = 6.dp)) {
             for ((l, value, mark) in pair) Text("$mark ${l.name}: $value", Modifier.weight(1f), color = l.color,
                 style = MaterialTheme.typography.labelSmall)
         }
@@ -241,7 +240,7 @@ private fun render(s: Spectrogram): Picture? {
                 for (k in 4 downTo 0) Text(label((y0 + (y1 - y0) * k / 4) * top * yScale), color = Muted,
                     style = MaterialTheme.typography.labelSmall)
             }
-            Canvas(Modifier.weight(1f).fillMaxHeight().background(Panel).plotGestures(s.time.size, full,
+            Canvas(Modifier.weight(1f).fillMaxHeight().background(PlotBg).plotGestures(s.time.size, full,
                 cursor = { p, size ->
                     state.cursor = from + span * (x0 + (p.x / size.width).coerceIn(0f, 1f) * (x1 - x0))
                     state.cursorY = top * (y1 - (p.y / size.height).coerceIn(0f, 1f) * (y1 - y0))
@@ -276,9 +275,9 @@ private fun render(s: Spectrogram): Picture? {
                         }
                         drawPath(path, color, style = Stroke(1.5.dp.toPx()))
                     }
-                    for (t in listOf(selection.first, selection.second)) drawLine(com.yottec.uavlog.Ink, Offset(px(t), 0f), Offset(px(t), h), 1.dp.toPx())
-                    state.cursor?.let { drawLine(com.yottec.uavlog.Ink, Offset(px(it), 0f), Offset(px(it), h), 1f) }
-                    state.cursorY?.let { drawLine(com.yottec.uavlog.Ink, Offset(0f, py(it)), Offset(w, py(it)), 1f) }
+                    for (t in listOf(selection.first, selection.second)) drawLine(Color.White, Offset(px(t), 0f), Offset(px(t), h), 1.dp.toPx())
+                    state.cursor?.let { drawLine(Color.White, Offset(px(it), 0f), Offset(px(it), h), 1f) }
+                    state.cursorY?.let { drawLine(Color.White, Offset(0f, py(it)), Offset(w, py(it)), 1f) }
                 }
             }
         }

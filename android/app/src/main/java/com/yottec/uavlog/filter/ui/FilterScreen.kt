@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -25,14 +26,16 @@ import com.yottec.uavlog.Cyan
 import com.yottec.uavlog.Muted
 import com.yottec.uavlog.Navy
 import com.yottec.uavlog.Orange
+import com.yottec.uavlog.PlotBg
+import com.yottec.uavlog.palette
+import com.yottec.uavlog.seriesColor
 import com.yottec.uavlog.filter.*
 import java.io.File
 
-private val NOTCH_COLORS get() = listOf(com.yottec.uavlog.palette[3], com.yottec.uavlog.palette[1], com.yottec.uavlog.palette[7], com.yottec.uavlog.palette[5])
+private val NOTCH_COLORS = listOf(4, 5, 6, 7).map { palette[it] }
 private val AXES = listOf("X (roll)", "Y (pitch)", "Z (yaw)")
-private val SOURCE_COLORS get() = mapOf(Source.BASELINE to Muted, Source.PRE to Blue, Source.POST to com.yottec.uavlog.palette[3], Source.UNKNOWN to Color(0xFFB8B8B8),
-    Source.ESTIMATE to Orange)
-private val TRACE_COLORS get() = com.yottec.uavlog.palette
+private val SOURCE_COLORS = mapOf(Source.PRE to palette[0], Source.POST to palette[1], Source.ESTIMATE to palette[2],
+    Source.BASELINE to palette[3], Source.UNKNOWN to palette[13])
 private val MODES = listOf(0 to "Static", 1 to "Throttle", 2 to "RPM1", 5 to "RPM2", 3 to "ESC", 4 to "FFT")
 private val OPTIONS = listOf(0 to "Double", 4 to "Triple", 6 to "Quintuple", 1 to "Multi-source", 2 to "Loop rate", 3 to "All IMUs", 5 to "Min freq on RPM loss")
 
@@ -186,7 +189,7 @@ private val OPTIONS = listOf(0 to "Double", 4 to "Triple", 6 to "Quintuple", 1 t
                                   "Roll and pitch (deg)" to listOf("att" to "roll", "att" to "pitch"))) {
         val lines = remember(log) { names.mapNotNull { (message, field) ->
             val t = log.series("$message.t"); val v = log.series("$message.$field")
-            if (t != null && v != null) PlotLine(field, if (field == "pitch") Cyan else Blue, t, v) else null } }
+            if (t != null && v != null) PlotLine(field, palette[if (field == "pitch") 1 else 0], t, v) else null } }
         if (lines.isNotEmpty()) Graph(vm, "flight-$title", title) { m, full ->
             LinePlot(cursor, lines, title, "s", m, full, selection = s.start to s.end) }
     }
@@ -217,8 +220,7 @@ private val OPTIONS = listOf(0 to "Double", 4 to "Triple", 6 to "Quintuple", 1 t
         vm.axes.sorted().map { a ->
             val name = if (single) trace.source.label else "G${trace.gyro + 1} ${AXES[a].take(1)} ${trace.source.label}"
             val color = if (single) SOURCE_COLORS.getValue(trace.source) else {
-                val base = TRACE_COLORS[(trace.gyro * 3 + a) % TRACE_COLORS.size]
-                if (trace.source == Source.POST) base.copy(alpha = 0.55f) else base
+                seriesColor(traces.indexOf(trace) * 3 + a)
             }
             PlotLine(name, color, DoubleArray(trace.spectrum.freq.size) { trace.spectrum.freq[it] * k }, trace.spectrum.axes[a],
                 dashed = trace.source == Source.ESTIMATE || trace.source == Source.BASELINE)
@@ -236,7 +238,7 @@ private val OPTIONS = listOf(0 to "Double", 4 to "Triple", 6 to "Quintuple", 1 t
     vm.results.info.forEach { Text(it, color = Muted, style = MaterialTheme.typography.labelSmall) }
     shown.forEach {
         Text("Notch ${it.notch + 1}, harmonic ${it.harmonic} (calculated): mean %.1f $unit (%.1f to %.1f)".format(it.mean * k, it.min * k, it.max * k),
-            color = NOTCH_COLORS[it.notch], style = MaterialTheme.typography.labelMedium)
+            color = NOTCH_COLORS[it.notch], modifier = Modifier.background(PlotBg).padding(horizontal = 6.dp), style = MaterialTheme.typography.labelMedium)
     }
     Text("Solid lines are logged data. The dashed estimate applies only the gyro low pass and harmonic notches to the logged " +
         "pre-filter data. It does not predict flight stability.", color = Muted, style = MaterialTheme.typography.labelSmall)
@@ -272,14 +274,13 @@ private val OPTIONS = listOf(0 to "Double", 4 to "Triple", 6 to "Quintuple", 1 t
     Blocked(vm, session, s, vm.results.responseBlocked)
     val b = vm.results.bode ?: return
     val x = DoubleArray(b.freq.size) { b.freq[it] * k }
-    val grey = Color(0xFF8890A0)
     Text("Calculated from the parameters for gyro ${vm.gyros.min() + 1}; not measured.", color = Muted)
     Graph(vm, "magnitude", "SIMULATED filter magnitude") { m, full ->
-        LinePlot(vm.plot("magnitude-$unit-${vm.logX}"), listOf(PlotLine("maximum", grey, x, b.ampMax, true),
-            PlotLine("minimum", grey, x, b.ampMin, true), PlotLine("mean", Orange, x, b.amp, true)),
+        LinePlot(vm.plot("magnitude-$unit-${vm.logX}"), listOf(PlotLine("maximum", palette[0], x, b.ampMax, true),
+            PlotLine("minimum", palette[1], x, b.ampMin, true), PlotLine("mean", palette[2], x, b.amp, true)),
             if (s.scale == Scale.LINEAR) "gain" else "dB", unit, m, full, vm.logX) }
-    val phase = if (vm.wrapPhase) listOf(PlotLine("mean", Blue, x, DoubleArray(x.size) { ((b.phase[it] + 180).mod(360.0)) - 180 }, true))
-        else listOf(PlotLine("maximum", grey, x, b.phaseMax, true), PlotLine("minimum", grey, x, b.phaseMin, true), PlotLine("mean", Blue, x, b.phase, true))
+    val phase = if (vm.wrapPhase) listOf(PlotLine("mean", palette[2], x, DoubleArray(x.size) { ((b.phase[it] + 180).mod(360.0)) - 180 }, true))
+        else listOf(PlotLine("maximum", palette[0], x, b.phaseMax, true), PlotLine("minimum", palette[1], x, b.phaseMin, true), PlotLine("mean", palette[2], x, b.phase, true))
     Graph(vm, "phase", "SIMULATED filter phase") { m, full ->
         LinePlot(vm.plot("phase-$unit-${vm.logX}"), phase, "degrees", unit, m, full, vm.logX) }
 }
@@ -317,7 +318,7 @@ private val OPTIONS = listOf(0 to "Double", 4 to "Triple", 6 to "Quintuple", 1 t
             Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("Notch ${i + 1}", color = NOTCH_COLORS[i], style = MaterialTheme.typography.titleMedium)
+                        Text("Notch ${i + 1}", color = NOTCH_COLORS[i], modifier = Modifier.background(PlotBg).padding(horizontal = 6.dp), style = MaterialTheme.typography.titleMedium)
                         Text(if (notInFirmware(session.log, prefix) && prefix + "ENABLE" !in s.origins) "not in this firmware"
                              else origin(prefix + "ENABLE"), color = Muted, style = MaterialTheme.typography.labelSmall)
                     }
