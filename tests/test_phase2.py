@@ -63,7 +63,7 @@ def test_satellite_map_per_flight_and_key_never_printed(tmp_path):
        "channels":{"Altitude":[{"name":"CTUN.Alt","t":[1,2,11,12],"v":[0,8,0,6],"min":0,"max":8,"mean":3,"unit":"m"}]}}
     b["report"]["flight_summary"]={"airborne_intervals_us":[[1000000,2000000],[11000000,12000000]]}
     pdf=make(b,"2026-01-01",map_key="SECRET",fetch=fetch); text=" ".join(p.extract_text() for p in pypdf.PdfReader(io.BytesIO(pdf)).pages)
-    assert len(urls)==2 and "maptype=satellite" in urls[0] and b"DCTDecode" in pdf and "Flight 2: 3D flight path" in text and "H 8.0 m" in text and "SECRET" not in text
+    assert len(urls)==2 and "maptype=satellite" in urls[0] and b"DCTDecode" in pdf and "Flight 2: Flight Path" in text and "H 8.0 m" in text and "SECRET" not in text
     assert "word/media/map1.jpg" in zipfile.ZipFile(io.BytesIO(make(b,"x",Docx,"SECRET",fetch))).namelist()
     def bad(u): raise urllib.error.URLError(u)
     t=" ".join(p.extract_text() for p in pypdf.PdfReader(io.BytesIO(make(b,"x",map_key="SECRET",fetch=bad))).pages)
