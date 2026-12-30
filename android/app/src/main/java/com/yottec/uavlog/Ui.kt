@@ -62,12 +62,13 @@ fun statusColor(s: String) = when (s) { "good", "evaluated" -> Okc; "degraded" -
             Text(label, color = Muted, style = MaterialTheme.typography.labelSmall); Text(value, style = MaterialTheme.typography.titleMedium, maxLines = 1) } } } }
       val f = j.optJSONObject("flight")
       fun v(k: String, fmt: String) = if (f == null || f.isNull(k)) "Not logged" else fmt.format(f.getDouble(k))
+      Text("Flight Summary", style = MaterialTheme.typography.titleLarge)
       for ((l, value) in listOf("Battery at arm" to v("armed_v", "%.2f V"), "Battery at disarm" to v("disarmed_v", "%.2f V"), "Maximum current" to v("max_a", "%.1f A"),
-          "Maximum throttle" to v("max_thr_pct", "%.0f %%"), "Armed flight time" to (if (f == null || f.isNull("duration_s")) "Not logged" else dur(f.getDouble("duration_s")))))
+          "Maximum RC throttle input" to v("max_rc_us", "%.0f µs"), "Maximum throttle output" to v("max_thr_pct", "%.0f %%"), "Armed flight time" to (if (f == null || f.isNull("duration_s")) "Not logged" else dur(f.getDouble("duration_s")))))
         Row(Modifier.fillMaxWidth()) { Text(l, Modifier.weight(1f), color = Muted); Text(value) }
       if (f == null) Text("Re-import this log to compute the flight summary.", color = Cyan)
       Chip("DATA " + q.getString("status").uppercase(), statusColor(q.getString("status"))) } }
-    item { Section("Flight summary", true) {
+    item { Section("Flight performance", true) {
       val fl = r.optJSONObject("flight_summary")
       listOf("Flight time" to ("airborne_s" to "s"), "Ground distance" to ("distance_m" to "m"), "Maximum speed" to ("max_ground_speed_m_s" to "m/s"),
         "Maximum altitude (CTUN)" to ("max_altitude_m" to "m"), "Maximum climb" to ("max_climb_m_s" to "m/s"), "Maximum descent" to ("max_descent_m_s" to "m/s")).forEach { (n, k) ->

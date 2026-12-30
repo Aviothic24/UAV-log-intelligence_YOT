@@ -15,12 +15,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
 
-val Night: Color get() = Color(if (dark) 0xFF141926 else 0xFFF6F7FA); val Orange = Color(0xFF302080)  // logo navy
+val Night: Color get() = Color(if (dark) 0xFF141926 else 0xFFF6F7FA); val Orange: Color get() = Color(if (dark) 0xFF9DB2FF else 0xFF302080)  // logo navy, lifted for dark
 val Sky: Brush get() = Brush.verticalGradient(listOf(Color(if (dark) 0xFF2B3550 else 0xFFC7D6F2), Night))
 private val Head = FontFamily(android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD))
 
 @Composable fun Skin(content: @Composable () -> Unit) {
-  dark = false  // light mode for sunlight readability
+  dark = androidx.compose.foundation.isSystemInDarkTheme()
   val b = Typography()
   MaterialTheme(
     colorScheme = (if (dark) darkColorScheme() else lightColorScheme()).copy(primary = Orange, onPrimary = Night, secondary = Blue, background = Night, surface = Night, onSurface = Ink, onBackground = Ink, surfaceVariant = Panel, outline = Color(0xFF4A5366)),

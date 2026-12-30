@@ -28,12 +28,11 @@ import com.yottec.uavlog.Orange
 import com.yottec.uavlog.filter.*
 import java.io.File
 
-private val NOTCH_COLORS = listOf(Color(0xFF00743A), Color(0xFF8A5300), Color(0xFFA3155C), Color(0xFF0B6FB0))
+private val NOTCH_COLORS get() = listOf(com.yottec.uavlog.palette[3], com.yottec.uavlog.palette[1], com.yottec.uavlog.palette[7], com.yottec.uavlog.palette[5])
 private val AXES = listOf("X (roll)", "Y (pitch)", "Z (yaw)")
-private val SOURCE_COLORS get() = mapOf(Source.BASELINE to Muted, Source.PRE to Blue, Source.POST to Color(0xFF00743A), Source.UNKNOWN to Color(0xFFB8B8B8),
+private val SOURCE_COLORS get() = mapOf(Source.BASELINE to Muted, Source.PRE to Blue, Source.POST to com.yottec.uavlog.palette[3], Source.UNKNOWN to Color(0xFFB8B8B8),
     Source.ESTIMATE to Orange)
-private val TRACE_COLORS = listOf(Color(0xFF2F4DB0), Color(0xFF00743A), Color(0xFF8A5300), Color(0xFFA3155C), Color(0xFF0B6FB0),
-    Color(0xFFB84300), Color(0xFF5B21B6), Color(0xFF374151), Color(0xFFB30012))
+private val TRACE_COLORS get() = com.yottec.uavlog.palette
 private val MODES = listOf(0 to "Static", 1 to "Throttle", 2 to "RPM1", 5 to "RPM2", 3 to "ESC", 4 to "FFT")
 private val OPTIONS = listOf(0 to "Double", 4 to "Triple", 6 to "Quintuple", 1 to "Multi-source", 2 to "Loop rate", 3 to "All IMUs", 5 to "Min freq on RPM loss")
 

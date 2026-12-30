@@ -92,7 +92,8 @@ fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
 }
 
 private val brightPalette = listOf(Color(0xFF4FC3F7), Color(0xFFFFB74D), Color(0xFF81C784), Color(0xFFE57373), Color(0xFFBA68C8), Color(0xFFFFF176))
-val palette: List<Color> get() = if (dark) brightPalette else brightPalette.map { lerp(it, Color.Black, .4f) }
+val palette: List<Color> get() = (if (dark) listOf(0xFFFF5252, 0xFFFFE000, 0xFF448AFF, 0xFF00E676, 0xFFD18CFF, 0xFF40D4FF, 0xFFFF9D2E, 0xFFFF6FC8)
+  else listOf(0xFFD50000, 0xFF946200, 0xFF0D47E0, 0xFF007A33, 0xFF7B1FA2, 0xFF0077B6, 0xFFC44900, 0xFFC2185B)).map { Color(it) }
 
 fun JSONArray.strs() = (0 until length()).map { getString(it) }
 

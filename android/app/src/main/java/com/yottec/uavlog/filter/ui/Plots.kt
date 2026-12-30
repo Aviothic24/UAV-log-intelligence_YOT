@@ -276,9 +276,9 @@ private fun render(s: Spectrogram): Picture? {
                         }
                         drawPath(path, color, style = Stroke(1.5.dp.toPx()))
                     }
-                    for (t in listOf(selection.first, selection.second)) drawLine(Color(0xFF141926), Offset(px(t), 0f), Offset(px(t), h), 1.dp.toPx())
-                    state.cursor?.let { drawLine(Color(0xFF141926), Offset(px(it), 0f), Offset(px(it), h), 1f) }
-                    state.cursorY?.let { drawLine(Color(0xFF141926), Offset(0f, py(it)), Offset(w, py(it)), 1f) }
+                    for (t in listOf(selection.first, selection.second)) drawLine(com.yottec.uavlog.Ink, Offset(px(t), 0f), Offset(px(t), h), 1.dp.toPx())
+                    state.cursor?.let { drawLine(com.yottec.uavlog.Ink, Offset(px(it), 0f), Offset(px(it), h), 1f) }
+                    state.cursorY?.let { drawLine(com.yottec.uavlog.Ink, Offset(0f, py(it)), Offset(w, py(it)), 1f) }
                 }
             }
         }
