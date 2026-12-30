@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.cos
@@ -60,19 +61,29 @@ fun statusColor(s: String) = when (s) { "good", "evaluated" -> Okc; "degraded" -
           "Log span" to if (r.isNull("duration_s")) "Unavailable" else dur(r.getDouble("duration_s"))).forEach { (label, value) ->
           Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Panel)) { Column(Modifier.padding(10.dp)) {
             Text(label, color = Muted, style = MaterialTheme.typography.labelSmall); Text(value, style = MaterialTheme.typography.titleMedium, maxLines = 1) } } } }
-      val f = j.optJSONObject("flight")
-      fun v(k: String, fmt: String) = if (f == null || f.isNull(k)) "Not logged" else fmt.format(f.getDouble(k))
-      Text("Flight Summary", style = MaterialTheme.typography.titleLarge)
-      for ((l, value) in listOf("Battery at arm" to v("armed_v", "%.2f V"), "Battery at disarm" to v("disarmed_v", "%.2f V"), "Maximum current" to v("max_a", "%.1f A"),
-          "Maximum RC throttle input" to v("max_rc_us", "%.0f µs"), "Maximum throttle output" to v("max_thr_pct", "%.0f %%"), "Armed flight time" to (if (f == null || f.isNull("duration_s")) "Not logged" else dur(f.getDouble("duration_s")))))
-        Row(Modifier.fillMaxWidth()) { Text(l, Modifier.weight(1f), color = Muted); Text(value) }
-      if (f == null) Text("Re-import this log to compute the flight summary.", color = Cyan)
       Chip("DATA " + q.getString("status").uppercase(), statusColor(q.getString("status"))) } }
     item { Section("Flight performance", true) {
       val fl = r.optJSONObject("flight_summary")
-      listOf("Flight time" to ("airborne_s" to "s"), "Ground distance" to ("distance_m" to "m"), "Maximum speed" to ("max_ground_speed_m_s" to "m/s"),
-        "Maximum altitude (CTUN)" to ("max_altitude_m" to "m"), "Maximum climb" to ("max_climb_m_s" to "m/s"), "Maximum descent" to ("max_descent_m_s" to "m/s")).forEach { (n, k) ->
-        Text("$n: " + if (fl == null || fl.isNull(k.first)) "Not available" else "%.1f %s".format(fl.getDouble(k.first), k.second)) } } }
+      fun num(o: JSONObject?, k: String, fmt: String) = if (o == null || o.isNull(k)) "Not available" else fmt.format(o.getDouble(k))
+      val bat = r.getJSONArray("diagnostics").objects().firstOrNull { it.getString("module") == "battery.power" }?.optJSONObject("measurements")
+      val modes = r.getJSONArray("modes").objects().map { if (it.isNull("name")) "Mode ${it.get("number")}" else it.getString("name") }.distinct()
+      val sats = ch.optJSONArray("GPS satellites")?.objects()?.firstOrNull()
+      listOf(
+        "Flight time" to if (fl == null || fl.isNull("airborne_s")) "Not available" else dur(fl.getDouble("airborne_s")),
+        "Flight modes" to modes.joinToString(", ").ifEmpty { "Not available" },
+        "Max height above take-off" to num(fl, "max_height_m", "%.1f m"),
+        "Ground distance" to num(fl, "distance_m", "%.1f m"),
+        "Max ground speed" to num(fl, "max_ground_speed_m_s", "%.1f m/s"),
+        "Max climb rate" to num(fl, "max_climb_m_s", "%.1f m/s"),
+        "Max descent rate" to num(fl, "max_descent_m_s", "%.1f m/s"),
+        "Battery start voltage" to num(bat, "first_voltage", "%.2f V"),
+        "Battery minimum voltage" to num(bat, "min_voltage", "%.2f V"),
+        "Peak current" to num(bat, "max_current", "%.1f A"),
+        "Battery used" to num(bat, "recorded_CurrTot", "%.0f mAh"),
+        "GPS satellites" to if (sats == null) "Not available" else "%.0f–%.0f".format(sats.getDouble("min"), sats.getDouble("max"))
+      ).forEach { (label, value) ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+          Text(label, color = Muted); Text(value, Modifier.weight(1f), textAlign = TextAlign.End) } } } }
     item { Section("Data quality and warnings", true) {
       Text("Records: ${q.getInt("records")}   Skipped bytes: ${q.getInt("skipped_bytes")}   Truncated: ${q.getBoolean("truncated")}")
       Text("Arm/disarm events: ${r.getJSONArray("events").length().let { if (it == 0) "None recorded" else "$it" }}")

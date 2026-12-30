@@ -139,19 +139,19 @@ fun buildPath(sr: Ser, from: Float, to: Float, lo: Float, hi: Float, w: Float, h
         val w = size.width; val h = size.height
         val paths = shown.map { it to buildPath(series[it], s.from, s.to, lo, hi, w, h) }
         onDrawBehind {
-          drawRect(Color(0x33223355))
-          for (k in 1..3) drawLine(Ink.copy(alpha = .13f), Offset(0f, h * k / 4f), Offset(w, h * k / 4f), 1f)
-          paths.forEach { (i, p) -> drawPath(p, palette[i % palette.size], style = Stroke(1.6.dp.toPx())) }
+          drawRect(PlotBg)
+          for (k in 1..3) drawLine(Color.White.copy(alpha = .13f), Offset(0f, h * k / 4f), Offset(w, h * k / 4f), 1f)
+          paths.forEach { (i, p) -> drawPath(p, seriesColor(i), style = Stroke(1.6.dp.toPx())) }
           val c = s.cursor
           if (c != null && c >= s.from && c <= s.to) {
             val cx = (c - s.from) / (s.to - s.from) * w
-            drawLine(Ink, Offset(cx, 0f), Offset(cx, h), 1.5.dp.toPx())
+            drawLine(Color.White, Offset(cx, 0f), Offset(cx, h), 1.5.dp.toPx())
             shown.forEach { i ->
               val sr = series[i]
               val k = nearestIdx(sr.t, c)
               if (k >= 0 && sr.t[k] >= s.from && sr.t[k] <= s.to) {
                 val px = (sr.t[k] - s.from) / (s.to - s.from) * w; val py = h * (1f - (sr.v[k] - lo) / (hi - lo))
-                drawCircle(Color.White, 6.dp.toPx(), Offset(px, py)); drawCircle(palette[i % palette.size], 4.dp.toPx(), Offset(px, py))
+                drawCircle(Color.White, 6.dp.toPx(), Offset(px, py)); drawCircle(seriesColor(i), 4.dp.toPx(), Offset(px, py))
               }
             }
           }
@@ -164,31 +164,31 @@ fun buildPath(sr: Ser, from: Float, to: Float, lo: Float, hi: Float, w: Float, h
       val tx = if (cxPx + gap + tipW > boxW) cxPx - gap - tipW else cxPx + gap
       Column(Modifier.offset { IntOffset(tx.coerceIn(0f, (boxW - tipW).coerceAtLeast(0f)).toInt(), 4.dp.roundToPx()) }
         .onSizeChanged { tipW = it.width.toFloat() }
-        .background(Panel, RoundedCornerShape(8.dp)).padding(8.dp)) {
-        Text("t = %.3f s".format(c), color = Cyan, style = MaterialTheme.typography.labelSmall)
+        .background(Color(0xF01F2636), RoundedCornerShape(8.dp)).padding(8.dp)) {
+        Text("t = %.3f s".format(c), color = Color.White, style = MaterialTheme.typography.labelSmall)
         shown.forEach { i ->
           val sr = series[i]
           val k = nearestIdx(sr.t, c)
-          if (k < 0) Text("${sr.name}: no data", color = Muted, style = MaterialTheme.typography.labelSmall)
+          if (k < 0) Text("${sr.name}: no data", color = PlotText, style = MaterialTheme.typography.labelSmall)
           else {
             val u = units[sr.name]?.let { " $it" } ?: ""
-            Text("${sr.name} = ${"%.4g".format(sr.v[k])}$u", color = palette[i % palette.size], style = MaterialTheme.typography.labelSmall)
+            Text("${sr.name} = ${"%.4g".format(sr.v[k])}$u", color = seriesColor(i), style = MaterialTheme.typography.labelSmall)
           }
         }
       }
     }
   }
   // Legend: one checkbox per series, with its own minimum and maximum in the visible time window.
-  series.forEachIndexed { i, sr ->
+  Column(Modifier.fillMaxWidth().background(PlotBg).padding(horizontal = 8.dp)) { series.forEachIndexed { i, sr ->
     val on = i in shown
-    val color = palette[i % palette.size]
+    val color = seriesColor(i)
     Row(Modifier.fillMaxWidth().toggleable(value = on, role = Role.Checkbox, onValueChange = { hiddenSeries[keys[i]] = !it }).padding(vertical = 6.dp),
       verticalAlignment = Alignment.CenterVertically) {
-      Checkbox(checked = on, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = color, uncheckedColor = color, checkmarkColor = Night))
+      Checkbox(checked = on, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = color, uncheckedColor = color, checkmarkColor = PlotBg))
       Spacer(Modifier.width(8.dp))
       Text(sr.name, Modifier.weight(1f), color = color, style = MaterialTheme.typography.labelMedium)
       Text(ranges[i]?.let { "min %.2f   max %.2f".format(it.first, it.second) } ?: "no data in window",
-        color = if (on) color else Muted, style = MaterialTheme.typography.labelMedium)
+        color = if (on) color else PlotText, style = MaterialTheme.typography.labelMedium)
     }
-  }
+  } }
 }

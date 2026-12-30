@@ -91,9 +91,13 @@ fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
   }
 }
 
-private val brightPalette = listOf(Color(0xFF4FC3F7), Color(0xFFFFB74D), Color(0xFF81C784), Color(0xFFE57373), Color(0xFFBA68C8), Color(0xFFFFF176))
-val palette: List<Color> get() = (if (dark) listOf(0xFFFF5252, 0xFFFFE000, 0xFF448AFF, 0xFF00E676, 0xFFD18CFF, 0xFF40D4FF, 0xFFFF9D2E, 0xFFFF6FC8)
-  else listOf(0xFFD50000, 0xFF946200, 0xFF0D47E0, 0xFF007A33, 0xFF7B1FA2, 0xFF0077B6, 0xFFC44900, 0xFFC2185B)).map { Color(it) }
+// Graph colours are fixed: the same in Light and Dark mode, on an always-dark plot area.
+// Order: red, green, yellow, blue, then further colours so that one graph never repeats a colour.
+val palette: List<Color> = listOf(0xFFFF3B30, 0xFF00C853, 0xFFFFD600, 0xFF2979FF, 0xFFFF9100, 0xFFB04CFF, 0xFF00E5FF, 0xFFFF80AB,
+  0xFFC6FF00, 0xFFA9745B, 0xFF00A38C, 0xFFFF00E5, 0xFF90CAF9, 0xFFB0BEC5, 0xFFC2185B, 0xFF8D8E20).map { Color(it) }
+/** Colour of trace i. Beyond the listed colours, hues are spread by the golden angle. */
+fun seriesColor(i: Int): Color = palette.getOrNull(i) ?: Color.hsv((i * 137.508f) % 360f, .55f, 1f)
+val PlotBg = Color(0xFF141926); val PlotText = Color(0xFFA3ADC2)
 
 fun JSONArray.strs() = (0 until length()).map { getString(it) }
 
