@@ -1,4 +1,4 @@
-"""Related parameters, per-flight profile and per-flight 3D paths on Google satellite images."""
+"""Related parameters, per-flight profile and per-flight paths on Google satellite images."""
 import math
 import urllib.request, urllib.parse, urllib.error
 PARAMS={"ATT-TRK-Yaw":("ATC_ANG_YAW_P","ATC_RAT_YAW_P","ATC_RAT_YAW_I","ATC_ACCEL_Y_MAX","MOT_YAW_HEADROOM"),
@@ -59,31 +59,28 @@ def flights(bundle):
         d=[0.0]
         for u,v in zip(q,q[1:]): d.append(d[-1]+math.hypot(v[1]-u[1],v[2]-u[2]))
         pts=[(x[1],x[2],x[3],m) for x,m in zip(q,d)]
-        near=lambda f:min(range(len(d)),key=lambda i:abs(d[i]-f*d[-1]))
-        keys=[("A","Takeoff",0),("B","One third of path",near(1/3)),("H","Highest point",max(range(len(pts)),key=lambda i:pts[i][2])),("C","Two thirds of path",near(2/3)),("L","Landing",len(pts)-1)]
+        keys=[("A","Takeoff",0),("H","Highest point",max(range(len(pts)),key=lambda i:pts[i][2])),("L","Landing",len(pts)-1)]
         out.append({"pts":pts,"keys":[(l,n,pts[i]) for l,n,i in keys]})
     return out
 def world(lat,lon,z):
     n=256*2**z; s=math.sin(math.radians(lat))
     return (lon+180)/360*n,(0.5-math.log((1+s)/(1-s))/(4*math.pi))*n
 def satellite(origin,flight,key,fetch=None):
-    """Google Static Maps satellite image with the path drawn by Google. Height is drawn towards the top of the image.
+    """Google Static Maps satellite image with the path drawn by Google, as seen from above.
     Returns (jpeg bytes, label positions as fractions from left/top). The image itself is not altered afterwards."""
     ll=lambda e,n:(origin[0]+n/M,origin[1]+e/(M*math.cos(math.radians(origin[0]))))
-    pts=flight["pts"]; step=max(1,len(pts)//70); p=pts[::step]+[pts[-1]]
-    ground=[ll(e,n) for e,n,_,_ in p]; high=[ll(e,n+h) for e,n,h,_ in p]; both=ground+high
+    pts=flight["pts"]; step=max(1,len(pts)//100); p=pts[::step]+[pts[-1]]
+    both=[ll(e,n) for e,n,_,_ in p]
     c=((min(a for a,_ in both)+max(a for a,_ in both))/2,(min(b for _,b in both)+max(b for _,b in both))/2)
     for z in range(20,0,-1):
         w=[world(a,b,z) for a,b in both]
         if max(x for x,_ in w)-min(x for x,_ in w)<=520 and max(y for _,y in w)-min(y for _,y in w)<=250: break
     txt=lambda v:"|".join(f"{a:.6f},{b:.6f}" for a,b in v)
     q=[("center",f"{c[0]:.6f},{c[1]:.6f}"),("zoom",z),("size","640x320"),("scale",2),("maptype","satellite"),("format","jpg"),
-       ("path","color:0xffffffaa|weight:2|"+txt(ground))]
-    q+=[("path","color:0xffffff88|weight:1|"+txt([ground[i],high[i]])) for i in range(0,len(p),max(1,len(p)//14))]
-    q.append(("path","color:0xffff00ff|weight:4|"+txt(high)))
+       ("path","color:0xffff00ff|weight:3|"+txt(both))]
     lab=[]; cx,cy=world(*c,z)
     for letter,_,(e,n,h,_) in flight["keys"]:
-        top=ll(e,n+h); color="green" if letter=="A" else "red" if letter=="L" else "yellow"
+        top=ll(e,n); color="green" if letter=="A" else "red" if letter=="L" else "yellow"
         q.append(("markers",f"color:{color}|label:{letter}|{top[0]:.6f},{top[1]:.6f}"))
         x,y=world(*top,z); lab.append(((x-cx+320)/640,(y-cy+160)/320,letter,h))
     url="https://maps.googleapis.com/maps/api/staticmap?"+urllib.parse.urlencode(q+[("key",key)])

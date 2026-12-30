@@ -6,9 +6,15 @@ from .rootcause import LABELS
 from .engsum import engineering_summary
 from .app_api import thin
 AUTHOR="Rohit Kumar Rathore"; EMAIL="RohitRathore.uavision@gmail.com"; COMPANY="YOTTEC SYSTEMS PVT LTD."; ROLE="UAV System Engineer"
-NAVY=(.122,.165,.267); GREY=(.353,.384,.439)
+# Report theme: the logo's colours. NAVY is the primary (the logo's indigo).
+NAVY=(0.235,0.184,0.510); GREY=(.353,.352,.420)
+RED=(0.898,0.122,0.157); YELLOW=(0.965,0.929,0.086); GREEN=(0.055,0.604,0.286); BLUE=(0.122,0.612,0.843); MAROON=(0.592,0.118,0.361)
+STRIPE=(RED,YELLOW,GREEN,BLUE,NAVY,MAROON)
+TINT=(.953,.945,.980); RULE=(.800,.780,.880)
 SEVC={"critical":(.7,0,0),"high":(.85,.25,0),"medium":(.7,.5,0),"low":(0,.4,.7),"informational":(.3,.3,.3),"insufficient_data":(.4,.4,.4)}
-PAL=[(0,.4,.8),(.85,.4,0),(0,.55,.25),(.7,0,0),(.5,0,.6),(.4,.4,0)]
+# Trace colours: the same list, in the same order, as the app graphs (palette in MainActivity.kt).
+PAL=[tuple(round(int(h[i:i+2],16)/255,3) for i in (0,2,4)) for h in
+  "FF3B30 00C853 FFD600 2979FF FF9100 B04CFF 00E5FF FF80AB C6FF00 A9745B 00A38C FF00E5 90CAF9 B0BEC5 C2185B 8D8E20".split()]
 def wrap(t,n):
     out=[]
     for para in str(t).split("\n"):
@@ -51,7 +57,7 @@ class Pdf:
         for ln in wrap(t,n):
             s.need(size+gap); s.y-=size+gap
             s.op(f"BT /F{2 if bold else 1} {size} Tf {color[0]} {color[1]} {color[2]} rg {(x if x is not None else s.L)+indent:.1f} {s.y:.1f} Td ({esc(ln)}) Tj ET")
-    def h(s,t,size=12): s.y-=7; s.need(30); s.text(t,size,True,NAVY); s.op(f"0.5 w {NAVY[0]} {NAVY[1]} {NAVY[2]} RG {s.L} {s.y-1:.1f} m {s.L+s.cw} {s.y-1:.1f} l S"); s.y-=2
+    def h(s,t,size=12): s.y-=7; s.need(30); s.text(t,size,True,NAVY); s.op(f"0.5 w {RULE[0]} {RULE[1]} {RULE[2]} RG {s.L} {s.y-2:.1f} m {s.L+s.cw} {s.y-2:.1f} l S {RED[0]} {RED[1]} {RED[2]} rg {s.L} {s.y-3:.1f} 36 2 re f"); s.y-=3
     def table(s,head,rows,widths,size=8):
         tot=sum(widths); ws=[w*s.cw/tot for w in widths]
         def row(cells,fill,color,bold):
@@ -59,11 +65,11 @@ class Pdf:
             s.need(hgt); y1=s.y; s.y-=hgt; x=s.L
             for ls,w in zip(lines,ws):
                 if fill: s.op(f"{fill[0]} {fill[1]} {fill[2]} rg {x:.1f} {s.y:.1f} {w:.1f} {hgt:.1f} re f")
-                s.op(f"0.6 G 0.4 w {x:.1f} {s.y:.1f} {w:.1f} {hgt:.1f} re S")
+                s.op(f"{RULE[0]} {RULE[1]} {RULE[2]} RG 0.4 w {x:.1f} {s.y:.1f} {w:.1f} {hgt:.1f} re S")
                 for k,l in enumerate(ls): s.op(f"BT /F{2 if bold else 1} {size} Tf {color[0]} {color[1]} {color[2]} rg {x+3:.1f} {y1-(k+1)*(size+2):.1f} Td ({esc(l)}) Tj ET")
                 x+=w
         row(head,NAVY,(1,1,1),True)
-        for i,r in enumerate(rows): row(r,(.95,.96,.98) if i%2 else None,(0,0,0),False)
+        for i,r in enumerate(rows): row(r,TINT if i%2 else None,(0,0,0),False)
         s.y-=6
     def image(s,x,ytop,w):
         lw,lh,_,_=logo(); hh=w*lh/lw; s.op(f"q {w:.1f} 0 0 {hh:.1f} {x:.1f} {ytop-hh:.1f} cm /Im1 Do Q"); return hh
@@ -77,7 +83,8 @@ class Pdf:
         for fx,fy,t in labels:
             x=min(max(s.L+fx*w+7,s.L),s.L+w-50); y=min(max(s.y+(1-fy)*h+9,s.y+24),s.y+h-12)
             s.op(f"1 g {x:.1f} {y-2:.1f} {len(t)*3.6+4:.1f} 10 re f BT /F2 7 Tf 0 g {x+2:.1f} {y:.1f} Td ({esc(t)}) Tj ET")
-    def graph(s,title,series,unit,hgt=88,spans=(),xlabel="Time (s)",lim=None):
+    def graph(s,title,series,unit,hgt=88,spans=(),xlabel="Time (s)",lim=None,colors=None):
+        cols=colors or [PAL[i%len(PAL)] for i in range(len(series))]
         pts=[p for _,t,v in series for p in zip(t,v)]
         if not pts: return
         hgt=250 if lim else max(hgt,110); w=250 if lim else s.cw-34
@@ -87,6 +94,7 @@ class Pdf:
         t1=t1 if t1>t0 else t0+1; v1=v1 if v1>v0 else v0+1
         X=lambda a:x0+(a-t0)/(t1-t0)*w; Y=lambda b:y0+(b-v0)/(v1-v0)*hgt
         label=lambda x,y,t:s.op(f"BT /F1 6.5 Tf 0 0 0 rg {x:.1f} {y:.1f} Td ({esc(t)}) Tj ET")
+        s.op(f"1 g {x0:.1f} {y0:.1f} {w:.1f} {hgt} re f")
         for a,b in spans:
             if b>=t0 and a<=t1:
                 xa=X(max(a,t0)); s.op(f"1 0.85 0.85 rg {xa:.1f} {y0:.1f} {max(X(min(b,t1))-xa,1.2):.1f} {hgt} re f")
@@ -95,12 +103,13 @@ class Pdf:
             gx=x0+k*w/4; s.op(f"0.85 G 0.3 w {gx:.1f} {y0:.1f} m {gx:.1f} {y1:.1f} l S"); label(gx-8,y0-8,f"{t0+k*(t1-t0)/4:.4g}")
         s.op(f"0.6 G 0.5 w {x0:.1f} {y0:.1f} {w:.1f} {hgt} re S")
         for i,(n,t,v) in enumerate(series):
-            c=PAL[i%6]
+            c=cols[i]
             if len(t)==1: s.op(f"{c[0]} {c[1]} {c[2]} rg {X(t[0])-3:.1f} {Y(v[0])-3:.1f} 6 6 re f"); continue
             if xlabel=="Time (s)": t,v=thin(t,v,400)
-            s.op(f"{c[0]} {c[1]} {c[2]} RG 0.7 w "+" ".join(f"{X(a):.1f} {Y(b):.1f} {'m' if k==0 or (xlabel=='Time (s)' and len(t)>50 and a-t[k-1]>20) else 'l'}" for k,(a,b) in enumerate(zip(t,v)))+" S")
+            s.op(f"{c[0]} {c[1]} {c[2]} RG 0.9 w "+" ".join(f"{X(a):.1f} {Y(b):.1f} {'m' if k==0 or (xlabel=='Time (s)' and len(t)>50 and a-t[k-1]>20) else 'l'}" for k,(a,b) in enumerate(zip(t,v)))+" S")
         s.y-=10; s.text(xlabel,7,x=x0+w/2-20)
-        for i,(n,_,_) in enumerate(series): s.text("- "+n,7,color=PAL[i%6],gap=1.5)
+        for i,(n,_,_) in enumerate(series):
+            s.text(n,7,indent=12,gap=1.5); c=cols[i]; s.op(f"{c[0]} {c[1]} {c[2]} rg {s.L} {s.y+1:.1f} 8 4 re f")
         s.y-=6
     def build(s,date,docno):
         lw,lh,rgb,al=logo(); N=len(s.pages); hh=31.2; ww=hh*lw/lh
@@ -115,7 +124,7 @@ class Pdf:
             hd=[f"q {ww:.1f} 0 0 {hh} {s.L} {top-hh:.1f} cm /Im1 Do Q",f"BT /F2 11 Tf {NAVY[0]} {NAVY[1]} {NAVY[2]} rg {hx:.1f} {top-12:.1f} Td ({esc(COMPANY)}) Tj ET",
               f"BT /F1 8 Tf {GREY[0]} {GREY[1]} {GREY[2]} rg {hx:.1f} {top-24:.1f} Td (UAV Log Intelligence : {AUTHOR}) Tj ET",
               right("UAV Log Analysis Report",11,True,top-12,NAVY),right(f"Date: {date}",8,False,top-24,GREY),
-              f"1 w {NAVY[0]} {NAVY[1]} {NAVY[2]} RG {s.L} {top-hh-5:.1f} m {s.W-s.R} {top-hh-5:.1f} l S",
+              *[f"{c[0]} {c[1]} {c[2]} rg {s.L+k*s.cw/6:.2f} {top-hh-6:.1f} {s.cw/6:.2f} 2.2 re f" for k,c in enumerate(STRIPE)],
               f"1 w {NAVY[0]} {NAVY[1]} {NAVY[2]} RG {s.L} 34 m {s.W-s.R} 34 l S",
               f"BT /F1 7 Tf {GREY[0]} {GREY[1]} {GREY[2]} rg {s.L} 24 Td ({esc(COMPANY+' | UAV Log Intelligence | Prepared By: '+AUTHOR.upper()+' | '+ROLE+' | '+docno+' Rev A')}) Tj ET",
               right(f"Page {i+1} of {N}",8,False,24,GREY)]

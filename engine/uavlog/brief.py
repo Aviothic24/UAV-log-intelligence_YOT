@@ -1,6 +1,6 @@
 """Short plain-language report (PDF or Word). Header and footer come unchanged from the Pdf/Docx writers."""
 import math
-from .report import Pdf, nice, esc, pretty, PAL, NAVY, GREY, DOCS
+from .report import Pdf, nice, esc, pretty, PAL, NAVY, GREY, DOCS, RED, GREEN, BLUE, YELLOW
 from .docx import Docx
 from .app_api import thin
 from .extras import related, profile, flights, satellite, map_error, PAGE
@@ -32,7 +32,15 @@ SYSTEMS=[("Vibration",("IMU-",),"imu.vibration_clipping"),("Battery",("BAT-","SE
 def clock(s): s=max(s,0); return f"{int(s//60):02d}:{int(s%60):02d}"
 def dur(s): return "Not available" if s is None else f"{int(s//60)} min {int(s%60)} s"
 def num(v): return f"{v:.2f}".rstrip("0").rstrip(".")
-def draw(P,title,series,unit,modes,spans):
+def app_colors(got):
+    """got: [(series, group list)]. Each trace keeps the colour it has in the app graph; no colour repeats."""
+    used=[]
+    for s,group in got:
+        i=next(k for k,x in enumerate(group) if x is s)
+        while i%len(PAL) in used and len(used)<len(PAL): i+=1
+        used.append(i%len(PAL))
+    return [PAL[i] for i in used]
+def draw(P,title,series,unit,modes,spans,colors):
     """series: (label,t,v). White background, mode strip on top, legend with min/max/average."""
     hgt=108; rows=(len(series)+1)//2; P.need(hgt+rows*9+66); P.y-=14
     P.op(f"BT /F2 10 Tf {NAVY[0]} {NAVY[1]} {NAVY[2]} rg {P.L} {P.y:.1f} Td ({esc(title+' ['+unit+']')}) Tj ET")
@@ -45,6 +53,7 @@ def draw(P,title,series,unit,modes,spans):
         if b>t0 and a<t1:
             P.op(f"{'0.80 0.89 0.98' if k%2 else '0.99 0.93 0.70'} rg {X(a):.1f} {y1+1:.1f} {X(b)-X(a):.1f} 9 re f")
             if X(b)-X(a)>30: say(X(a)+2,y1+3,str(name).title())
+    P.op(f"1 g {x0:.1f} {y0:.1f} {w:.1f} {hgt} re f")
     for a,b in spans: P.op(f"1 0.85 0.85 rg {X(a):.1f} {y0:.1f} {max(X(b)-X(a),2):.1f} {hgt} re f")
     for k in range(5):
         gy=y0+k*hgt/4; gx=x0+k*w/4
@@ -52,31 +61,38 @@ def draw(P,title,series,unit,modes,spans):
         say(P.L,gy-2,f"{v0+k*(v1-v0)/4:.4g}"); say(gx-9,y0-9,clock(t0+k*(t1-t0)/4))
     P.op(f"0.6 G 0.5 w {x0:.1f} {y0:.1f} {w:.1f} {hgt} re S")
     for i,(_,t,v) in enumerate(series):
-        c=PAL[i%6]; tt,vv=thin(t,v,500)
-        P.op(f"{c[0]} {c[1]} {c[2]} RG 0.6 w "+" ".join(f"{X(a):.1f} {Y(b):.1f} {'m' if k==0 or a-tt[k-1]>20 else 'l'}" for k,(a,b) in enumerate(zip(tt,vv)))+" S")
+        c=colors[i]; tt,vv=thin(t,v,500)
+        P.op(f"{c[0]} {c[1]} {c[2]} RG 0.9 w "+" ".join(f"{X(a):.1f} {Y(b):.1f} {'m' if k==0 or a-tt[k-1]>20 else 'l'}" for k,(a,b) in enumerate(zip(tt,vv)))+" S")
     say(x0+w/2-40,y0-17,"Time since start (min:sec)")
     ly=y0-28
     for i,(lab,_,_) in enumerate(series):
-        c=PAL[i%6]; x=x0+(i%2)*w/2; y=ly-(i//2)*9
+        c=colors[i]; x=x0+(i%2)*w/2; y=ly-(i//2)*9
         P.op(f"{c[0]} {c[1]} {c[2]} rg {x:.1f} {y:.1f} 8 4 re f"); say(x+11,y,lab,z=7)
     P.y=ly-(rows-1)*9-5
-def draw3d(P,title,flight):
-    """Fallback drawing without a satellite image: same scale east, north and up."""
-    pr=lambda e,n,h:(e+0.5*n,0.45*n+h)
-    top=[pr(e,n,h) for e,n,h,_ in flight["pts"]]; low=[pr(e,n,0) for e,n,_,_ in flight["pts"]]
+def draw_path(P,title,flight):
+    """Top view used without a satellite image: north up, same scale east and north."""
+    pts=flight["pts"]; es=[q[0] for q in pts]; ns=[q[1] for q in pts]
+    ce=(min(es)+max(es))/2; cn=(min(ns)+max(ns))/2
+    marks=[(l,n,q,{"A":GREEN,"H":BLUE,"L":RED}[l]) for l,n,q in flight["keys"]]
     if isinstance(P,Docx):
-        line=lambda name,v:(name,[x for x,_ in v],[y for _,y in v])
-        series=[line("Flight path",top),line("Ground track",low)]+[line(f"{l} {n}",[pr(*q[:3])]) for l,n,q in flight["keys"]]
-        xs=[x for x,_ in top+low]; ys=[y for _,y in top+low]
-        P.graph(title,series,"",hgt=100,lim=(min(xs)-2,max(xs)+2,min(ys)-2,max(ys)+2),xlabel="3D drawing"); return
-    w=P.cw; hgt=200; P.need(hgt+30); P.text(title,9.5,True,NAVY); y0=P.y-hgt-4; pts=top+low
-    x0,x1=min(x for x,_ in pts),max(x for x,_ in pts); v0,v1=min(y for _,y in pts),max(y for _,y in pts)
-    k=min((w-60)/max(x1-x0,1),(hgt-30)/max(v1-v0,1)); X=lambda a:P.L+w/2+(a-(x0+x1)/2)*k; Y=lambda b:y0+hgt/2+(b-(v0+v1)/2)*k
-    path=lambda v:" ".join(f"{X(a):.1f} {Y(b):.1f} {'m' if i==0 else 'l'}" for i,(a,b) in enumerate(v))
-    P.op(f"0.93 0.95 0.92 rg 0.6 G 0.5 w {P.L} {y0:.1f} {w:.1f} {hgt} re B")
-    P.op(f"0.6 G 0.8 w {path(low)} S 0 0.35 0.85 RG 1.4 w {path(top)} S")
-    for l,_,q in flight["keys"]:
-        a,b=pr(*q[:3]); P.op(f"0.8 0.1 0.1 rg {X(a)-2:.1f} {Y(b)-2:.1f} 4 4 re f BT /F2 7 Tf {X(a)+4:.1f} {Y(b)+2:.1f} Td ({l} {q[2]:.1f} m) Tj ET")
+        ce,cn=10*round(ce/10),10*round(cn/10)   # round axis numbers
+        far=max(max(abs(v-cn) for v in ns),max(abs(v-ce) for v in es)/2)
+        half=10*(int(far*1.1//10)+1)   # the Word chart is twice as wide as it is tall
+        P.graph(title,[("Flight path",es,ns)]+[(f"{l} {n}",[q[0]],[q[1]]) for l,n,q,_ in marks],"m north",
+          lim=(ce-2*half,ce+2*half,cn-half,cn+half),xlabel="m east",colors=[NAVY]+[c for *_,c in marks]); return
+    w=P.cw; hgt=210; P.need(hgt+30); P.text(title,9.5,True,NAVY); y0=P.y-hgt-4
+    k=min((w-80)/max(max(es)-min(es),4),(hgt-50)/max(max(ns)-min(ns),4))
+    X=lambda e:P.L+w/2+(e-ce)*k; Y=lambda n:y0+hgt/2+(n-cn)*k
+    say=lambda x,y,t,c=(0,0,0):P.op(f"BT /F2 7 Tf {c[0]} {c[1]} {c[2]} rg {x:.1f} {y:.1f} Td ({esc(t)}) Tj ET")
+    P.op(f"1 g 0.82 G 0.5 w {P.L} {y0:.1f} {w:.1f} {hgt} re B")
+    P.op(f"{NAVY[0]} {NAVY[1]} {NAVY[2]} RG 1.2 w 1 j "+" ".join(f"{X(e):.1f} {Y(n):.1f} {'m' if i==0 else 'l'}" for i,(e,n) in enumerate(zip(es,ns)))+" S")
+    for i,(l,name,q,c) in enumerate(marks):
+        x,y=X(q[0]),Y(q[1]); r=4.5-i   # takeoff largest, so a landing on the same spot leaves it visible
+        P.op(f"{c[0]} {c[1]} {c[2]} rg {x-r:.1f} {y-r:.1f} {2*r} {2*r} re f")
+        lx=P.L+8+i*110; P.op(f"{c[0]} {c[1]} {c[2]} rg {lx:.1f} {y0+8:.1f} 6 6 re f"); say(lx+9,y0+9,f"{name}, {q[2]:.1f} m high")
+    step=next((s for s in(1,2,5,10,20,50,100,200,500,1000,2000) if s*k>=40),5000)
+    sx=P.L+w-14-step*k; P.op(f"0 G 1 w {sx:.1f} {y0+10:.1f} m {sx+step*k:.1f} {y0+10:.1f} l S"); say(sx,y0+14,f"{step} m")
+    say(P.L+w-18,y0+hgt-12,"N"); P.op(f"0 G 1 w {P.L+w-15.5} {y0+hgt-32:.1f} m {P.L+w-15.5} {y0+hgt-15:.1f} l S 0 g {P.L+w-18.5} {y0+hgt-19:.1f} m {P.L+w-15.5} {y0+hgt-14:.1f} l {P.L+w-12.5} {y0+hgt-19:.1f} l f")
     P.y=y0-6
 def make(bundle,generated,writer=Pdf,map_key=None,fetch=None):
     r=bundle["report"]; t0=bundle.get("t0_s",0); P=writer(); ch=bundle.get("channels",{}); fl=r.get("flight_summary") or {}; fw=r["firmware"]
@@ -124,15 +140,17 @@ def make(bundle,generated,writer=Pdf,map_key=None,fetch=None):
     modes=[m for i,m in enumerate(modes) if i==0 or m[1]!=modes[i-1][1]]
     if modes and writer is Docx: P.text("Flight modes: "+"; ".join(f"{str(n).title()} from {clock(max(a,0))}" for a,n in modes),8,color=GREY)
     by={s["name"]:(s,g) for g,l in ch.items() for s in l}
+    of=lambda n:(by[n][0],ch[by[n][1]])
     def graph(title,unit,lines,note):
         got=[(lab,by[n]) for n,lab in lines if n in by]
         if not got: P.text(f"{title}: not available in this log.",8,color=GREY); return
         ser=[(f"{lab} (Min: {num(s['min'])}  Max: {num(s['max'])}  Mean: {num(s['mean'])})",s["t"],s["v"]) for lab,(s,_) in got]
-        names={g for _,(_,g) in got}
+        names={g for _,(_,g) in got}; colors=app_colors([of(n) for n,_ in lines if n in by])
         spans=[(rel(f["start_us"]),rel(f["end_us"] or f["start_us"])) for f in fs if names&set(f.get("graph_groups",[]))]
-        if writer is Docx: P.graph(f"{title} [{unit}]",ser,unit,hgt=80+11*max(len(ser)-2,0),spans=spans,xlabel="Time since start (seconds)")
-        else: draw(P,title,ser,unit,modes,spans)
-        P.text(note+(" Pink areas mark an item listed above." if spans else ""),8,color=GREY)
+        if writer is Docx: P.graph(f"{title} [{unit}]",ser,unit,hgt=80+11*max(len(ser)-2,0),spans=spans,xlabel="Time since start (seconds)",colors=colors)
+        else: draw(P,title,ser,unit,modes,spans,colors)
+        marked=" Thicker parts of the lines" if writer is Docx else " Pink areas"
+        P.text(note+(marked+" mark an item listed above." if spans else ""),8,color=GREY)
     meas={m["module"]:m["measurements"] for m in r["diagnostics"]}
     def obs(t): return "Observation: "+t
     def track(n):
@@ -160,7 +178,7 @@ def make(bundle,generated,writer=Pdf,map_key=None,fetch=None):
     graph("XKF4 - EKF test ratios","ratio",[(f"XKF4.{f}",f"XKF4.{f}") for f in("SV","SP","SH","SM")],"Low values mean the sensors agreed with each other.")
     # flight path, takeoff coordinates
     path=bundle.get("path") or []; o=bundle.get("origin")
-    P.need(330); P.h("Flight path and takeoff location")
+    P.need(330); P.h("Flight Path and takeoff location")
     if len(path)>1 and o:
         ll=lambda p:(o[0]+p[2]/111195.0,o[1]+p[1]/(111195.0*math.cos(math.radians(o[0]))))
         url=lambda a:f"https://www.google.com/maps?q={a[0]:.7f},{a[1]:.7f}"
@@ -173,16 +191,16 @@ def make(bundle,generated,writer=Pdf,map_key=None,fetch=None):
             P.table(["Flight","Takeoff (lat, lon)","Landing (lat, lon)","Time in air"],rows,[1,2.3,2.3,1.3])
             for k,(a,b) in enumerate(fl.get("airborne_intervals_us",[])): P.link(f"Open takeoff {k+1} in Google Maps: {url(ll(near(rel(a))))}",url(ll(near(rel(a)))))
         for k,f in enumerate(flights(bundle)):
-            title=f"Flight {k+1}: 3D flight path, distance flown {f['pts'][-1][3]:.0f} m, highest {max(q[2] for q in f['pts']):.1f} m"
+            title=f"Flight {k+1}: Flight Path, distance flown {f['pts'][-1][3]:.0f} m, highest {max(q[2] for q in f['pts']):.1f} m"
             img=None; why="no Google Maps API key was entered"
             if map_key:
                 try: img=satellite(o,f,map_key,fetch)
                 except Exception as e: why=map_error(e)
             if img:
                 P.need(270); P.text(title,9.5,True,NAVY); P.photo(img[0],P.cw*.86,P.cw*.43,[(x,y,f"{l} {h:.1f} m") for x,y,l,h in img[1]])
-                P.text("Yellow: flight path, raised by its height. White: ground track. Imagery from Google Maps.",7,color=GREY)
+                P.text("Yellow: flight path seen from above. A takeoff, H highest point, L landing. Imagery from Google Maps.",7,color=GREY)
             else:
-                draw3d(P,title,f); P.text(f"Satellite image not included: {why}.",8,color=GREY)
+                draw_path(P,title,f); P.text(f"Satellite image not included: {why}.",8,color=GREY)
             P.table(["Point","Meaning","Height (m)","Distance flown (m)"],[[l,n,f"{q[2]:.1f}",f"{q[3]:.0f}"] for l,n,q in f["keys"]],[.6,2.4,1,1.4])
     else: P.text("No GPS position data to show.")
     P.h("Flight mission")
