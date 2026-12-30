@@ -37,6 +37,16 @@ class Store(app: Application) : AndroidViewModel(app) {
   var fullBusy by mutableStateOf(false)
   var screen by mutableStateOf("home")
   var detail by mutableStateOf<JSONObject?>(null)
+  // Pages visited inside the open flight, so Back returns to the previous one.
+  private val trail = ArrayDeque<Pair<Int, JSONObject?>>()
+  fun go(toTab: Int, toDetail: JSONObject? = null) {
+    if (toTab == tab && toDetail === detail) return
+    trail.addLast(tab to detail); tab = toTab; detail = toDetail
+  }
+  fun back() {
+    val previous = trail.removeLastOrNull()
+    if (previous == null) { detail = null; open = null } else { tab = previous.first; detail = previous.second }
+  }
   var focus by mutableStateOf<List<String>>(emptyList())
   var selected by mutableStateOf<Set<String>?>(null)
   private var listener: Listener? = null
@@ -101,7 +111,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     val ch = j.getJSONObject("channels")
     for (g in ch.keys()) { val a = ch.getJSONArray(g); for (i in 0 until a.length()) {
       val t = a.getJSONObject(i).getJSONArray("t"); max = maxOf(max, t.getDouble(t.length() - 1)) } }
-    end = max.toFloat(); from = 0f; to = end; cursor = null; tab = 0; detail = null; focus = emptyList(); fullData = emptyMap(); fullWin = null; selected = null; open = j
+    end = max.toFloat(); from = 0f; to = end; cursor = null; tab = 0; detail = null; trail.clear(); focus = emptyList(); fullData = emptyMap(); fullWin = null; selected = null; open = j
   }
   fun importLog(uri: Uri) {
     if (progress != null) return

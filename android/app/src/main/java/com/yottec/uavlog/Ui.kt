@@ -115,13 +115,13 @@ fun statusColor(s: String) = when (s) { "good", "evaluated" -> Okc; "degraded" -
   fun lines(k: String) = f.getJSONArray(k).strs().joinToString("\n") { "- $it" }.ifEmpty { "none" }
   val m = f.getJSONObject("measured"); val conf = f.getJSONObject("confidence"); val rel = f.optJSONArray("temporally_coincident")?.strs() ?: emptyList()
   LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    item { TextButton({ s.detail = null }) { Text("< Back") }
+    item { TextButton({ s.back() }) { Text("< Back") }
       Row(verticalAlignment = Alignment.CenterVertically) { SevChip(f.getString("severity")); Spacer(Modifier.width(8.dp)); Text("${f.getString("rule_id")} v${f.getString("rule_version")}", color = Muted) }
       Text(f.getString("title"), style = MaterialTheme.typography.titleLarge)
       Text(if (f.getString("rule_id").startsWith("ERR-")) "RECORDED BY FIRMWARE" else "MEASURED FACT", color = Cyan, style = MaterialTheme.typography.labelMedium)
       Text("${m.get("value")} ${m.getString("unit")}", style = MaterialTheme.typography.headlineSmall)
       Text("Confidence ${conf.getString("level")}   Phase ${f.getString("phase")}   Start %.2f s   End %s   Duration %s".format(st, en?.let { "%.2f s".format(it) } ?: "not recorded", en?.let { dur(it - st) } ?: "unavailable"), color = Muted)
-      Button({ s.focus = groups; s.selected = null; s.from = maxOf(0f, (st - 10).toFloat()); s.to = minOf(s.end, ((en ?: st) + 10).toFloat()); s.cursor = st.toFloat(); s.detail = null; s.tab = 6 }, enabled = groups.isNotEmpty()) { Text("View Evidence Graph") }
+      Button({ s.focus = groups; s.selected = null; s.from = maxOf(0f, (st - 10).toFloat()); s.to = minOf(s.end, ((en ?: st) + 10).toFloat()); s.cursor = st.toFloat(); s.go(6) }, enabled = groups.isNotEmpty()) { Text("View Evidence Graph") }
       if (groups.isEmpty()) Text("No graph is linked to this finding.", color = Muted) }
     item { Section("Detection criterion and source", true) {
       Text("${f.getString("criterion")}\nSource: ${f.getString("threshold_source")}\nVerified: ${f.getBoolean("source_verified")}   Project heuristic: ${f.getBoolean("heuristic")}")
@@ -140,6 +140,6 @@ fun statusColor(s: String) = when (s) { "good", "evaluated" -> Okc; "degraded" -
       Text((mod?.getJSONArray("limitations")?.strs() ?: emptyList()).joinToString("\n") { "- $it" }.ifEmpty { "none recorded" }) } }
     item { Section("Related findings (temporal coincidence, not causation)") {
       if (rel.isEmpty()) Text("none", color = Muted)
-      rel.forEach { rid -> all[rid]?.let { g -> TextButton({ s.detail = g }) { Text("${g.getString("severity")}: ${g.getString("title")}") } } } } }
+      rel.forEach { rid -> all[rid]?.let { g -> TextButton({ s.go(s.tab, g) }) { Text("${g.getString("severity")}: ${g.getString("title")}") } } } } }
   }
 }

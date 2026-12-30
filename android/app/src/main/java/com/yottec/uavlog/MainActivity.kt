@@ -1,4 +1,5 @@
 package com.yottec.uavlog
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.foundation.background
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -58,7 +59,7 @@ fun JSONArray.objects() = (0 until length()).map { getJSONObject(it) }
   val ev = remember(j) { j.getJSONArray("timeline").objects() }
   LazyColumn { items(ev) { e -> val t = e.getDouble("t").toFloat()
     Text("%s  %s".format(dur(t.toDouble()), e.getString("text")), Modifier.fillMaxWidth().clickable {
-      s.from = maxOf(0f, t - 10); s.to = minOf(s.end, t + 10); s.cursor = t; s.tab = 6 }.padding(vertical = 10.dp)) } }
+      s.from = maxOf(0f, t - 10); s.to = minOf(s.end, t + 10); s.cursor = t; s.go(6) }.padding(vertical = 10.dp)) } }
 }
 
 @Composable fun Data(j: JSONObject) {
@@ -116,7 +117,7 @@ fun JSONArray.strs() = (0 until length()).map { getString(it) }
       if (items.isEmpty()) Text("No findings were raised by the implemented rules. This is not a statement that the aircraft is healthy.") }
     items(items) { f ->
       val t = (f.getDouble("start_us") / 1e6 - t0).toFloat()
-      Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { s.detail = f }, colors = CardDefaults.cardColors(containerColor = Panel)) {
+      Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { s.go(s.tab, f) }, colors = CardDefaults.cardColors(containerColor = Panel)) {
         Column(Modifier.padding(12.dp)) {
           Row(verticalAlignment = Alignment.CenterVertically) { SevChip(f.getString("severity")); Spacer(Modifier.width(8.dp)); Text(f.getString("title"), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall) }
           Text("%.1f s, phase %s, confidence %s".format(t, f.getString("phase"), f.getJSONObject("confidence").getString("level")))
@@ -216,7 +217,7 @@ private const val EXPORT_PASSWORD = "UAV189"
   val sm = j.getJSONObject("report").optJSONObject("engineering_summary")
   if (sm == null) { Text("Summary is not available for this stored analysis. Re-import the log."); return }
   val t0 = j.getDouble("t0_s"); val c = sm.getJSONObject("counts"); val total = sm.getInt("total")
-  var technical by remember { mutableStateOf(false) }
+  var technical by rememberSaveable { mutableStateOf(false) }
   val names = mapOf("imu" to "Vibration and motion sensors", "ekf" to "Position estimator", "gps" to "GPS", "compass" to "Compass",
     "attitude" to "Attitude control", "control" to "Flight control", "rc" to "Radio link", "events" to "Failsafe events", "power" to "Battery and power")
   val block: @Composable (String, List<String>, String) -> Unit = { title, lines, empty ->
@@ -251,21 +252,23 @@ private const val EXPORT_PASSWORD = "UAV189"
       Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel)) { Column(Modifier.padding(12.dp)) {
         Text(c.getString("title"), style = MaterialTheme.typography.titleSmall)
         Text("Status: " + c.getString("status").replace('_', ' '), color = Blue)
-        c.getJSONArray("findings").strs().forEach { id -> byId[id]?.let { f -> TextButton({ s.detail = f }) { Text("${f.getString("severity")}: ${f.getString("title")}") } } }
+        c.getJSONArray("findings").strs().forEach { id -> byId[id]?.let { f -> TextButton({ s.go(s.tab, f) }) { Text("${f.getString("severity")}: ${f.getString("title")}") } } }
         Text("Not implemented: " + c.getJSONArray("not_implemented").strs().joinToString("; "), color = Muted, style = MaterialTheme.typography.labelSmall) } } }
   }
 }
 
 @Composable fun App(s: Store) {
   val j = s.open; val d = s.detail
+  val pages = rememberSaveableStateHolder()
   when {
-    j != null && d != null -> { BackHandler { s.detail = null }; Box(Modifier.fillMaxSize()) { PenSketch("rc"); FindingDetail(s, j, d) } }
+    j != null && d != null -> { BackHandler { s.back() }; Box(Modifier.fillMaxSize()) { PenSketch("rc"); FindingDetail(s, j, d) } }
     j != null -> {
-      BackHandler { s.open = null }
-      FlightShell(s.tab, { s.tab = it }) {
+      BackHandler { s.back() }
+      FlightShell(s.tab, { s.go(it) }) {
         if (s.tab != 6) PenSketch(listOf("airframe", "fc", "motor", "gps", "power", "rc", "gps", "rc", "fc", "motor", "airframe")[s.tab])
-        when (s.tab) { 0 -> Overview(j); 1 -> Summary(j); 2 -> Analysis(s, j); 3 -> Findings(s, j); 4 -> RootCause(j); 5 -> Actions(j)
-          6 -> Graphs(s, j.getJSONObject("channels"), j.optJSONObject("missing")); 7 -> Timeline(s, j); 8 -> Data(j); 9 -> FilterReviewTab(viewModel(), s.openDir); else -> Reports(s) }
+        // Keeps each page's scroll position and open sections while you move between pages.
+        pages.SaveableStateProvider("${s.openDir?.name}:${s.tab}") { when (s.tab) { 0 -> Overview(j); 1 -> Summary(j); 2 -> Analysis(s, j); 3 -> Findings(s, j); 4 -> RootCause(j); 5 -> Actions(j)
+          6 -> Graphs(s, j.getJSONObject("channels"), j.optJSONObject("missing")); 7 -> Timeline(s, j); 8 -> Data(j); 9 -> FilterReviewTab(viewModel(), s.openDir); else -> Reports(s) } }
       }
     }
     s.screen == "settings" -> { BackHandler { s.screen = "home" }; Box(Modifier.fillMaxSize()) { PenSketch("fc"); SettingsScreen(s) } }
